@@ -2,112 +2,74 @@
   "entities": {
     "User": {
       "title": "User",
-      "description": "Information about a community member",
+      "description": "Information about an Arthneeti member",
       "type": "object",
       "properties": {
+        "uid": { "type": "string" },
         "name": { "type": "string" },
-        "institution": { "type": "string" },
-        "role": { "type": "string", "enum": ["Student", "Educator", "Researcher"] },
         "email": { "type": "string", "format": "email" },
-        "knowledge": { "type": "string", "description": "User's bio or bio-description" },
+        "role": { "type": "string", "enum": ["member", "admin"] },
         "topics": { "type": "array", "items": { "type": "string" } },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "joinedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["name", "institution", "email", "createdAt"]
+      "required": ["uid", "name", "email", "role", "topics", "joinedAt"]
     },
     "Post": {
       "title": "Post",
-      "description": "A community contribution (Knowledge or Research)",
+      "description": "A community contribution (Discussion, Research, or Question)",
       "type": "object",
       "properties": {
+        "type": { "type": "string", "enum": ["discussion", "research", "question"] },
         "title": { "type": "string" },
+        "author": { "type": "string" },
+        "authorId": { "type": "string" },
+        "category": { "type": "string", "enum": ["Finance", "Economics", "Other"] },
         "content": { "type": "string" },
         "abstract": { "type": "string" },
-        "type": { "type": "string", "enum": ["knowledge", "research"] },
-        "authorId": { "type": "string" },
-        "authorName": { "type": "string" },
-        "category": { "type": "string" },
-        "tags": { "type": "array", "items": { "type": "string" } },
-        "likes": { "type": "integer" },
-        "comments": { "type": "integer" },
         "imageUrl": { "type": "string" },
-        "fileUrl": { "type": "string" },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "pdfUrl": { "type": "string" },
+        "likes": { "type": "integer" },
+        "commentCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "seeded": { "type": "boolean" }
       },
-      "required": ["authorId", "type", "createdAt"]
+      "required": ["type", "author", "authorId", "category", "content", "likes", "commentCount", "createdAt"]
     },
     "Comment": {
       "title": "Comment",
-      "description": "A comment on a post or publication",
+      "description": "A comment on a post",
       "type": "object",
       "properties": {
-        "targetId": { "type": "string", "description": "ID of the post or publication" },
-        "content": { "type": "string" },
         "authorId": { "type": "string" },
         "authorName": { "type": "string" },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "text": { "type": "string" },
+        "likes": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "parentId": { "type": "string" }
       },
-      "required": ["targetId", "content", "authorId", "authorName", "createdAt"]
-    },
-    "Publication": {
-      "title": "Publication",
-      "description": "A manuscript or research paper submitted by a user",
-      "type": "object",
-      "properties": {
-        "title": { "type": "string" },
-        "authorName": { "type": "string" },
-        "email": { "type": "string", "format": "email" },
-        "institution": { "type": "string" },
-        "subject": { "type": "string" },
-        "status": { "type": "string", "enum": ["pending", "approved"] },
-        "createdAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["title", "authorName", "email", "institution", "subject", "status", "createdAt"]
+      "required": ["authorId", "authorName", "text", "likes", "createdAt"]
     },
     "Event": {
       "title": "Event",
-      "description": "An upcoming community event",
+      "description": "An upcoming Arthneeti activity",
       "type": "object",
       "properties": {
         "title": { "type": "string" },
-        "date": { "type": "string", "format": "date-time" },
-        "time": { "type": "string" },
-        "school": { "type": "string" },
-        "city": { "type": "string" },
-        "type": { "type": "string" },
-        "seats": { "type": "integer" },
-        "image": { "type": "string" },
+        "dateTime": { "type": "string", "format": "date-time" },
+        "location": { "type": "string" },
         "description": { "type": "string" },
-        "authorId": { "type": "string" },
+        "category": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["title", "date", "authorId", "createdAt"]
+      "required": ["title", "dateTime", "location", "description", "category", "createdAt"]
     },
-    "Manuscript": {
-      "title": "Manuscript",
-      "description": "A manuscript submission for review",
-      "type": "object",
-      "properties": {
-        "name": { "type": "string" },
-        "institution": { "type": "string" },
-        "email": { "type": "string", "format": "email" },
-        "content": { "type": "string" },
-        "pdfUrl": { "type": "string" },
-        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
-        "submittedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["name", "email", "status", "submittedAt"]
-    },
-    "RigorContent": {
-      "title": "RigorContent",
-      "description": "A statement about academic rigor",
-      "type": "object",
-      "properties": {
-        "text": { "type": "string" },
-        "order": { "type": "integer" },
-        "createdAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["text", "order", "createdAt"]
+    "Meta": {
+       "title": "Meta",
+       "description": "System metadata",
+       "type": "object",
+       "properties": {
+         "seededAt": { "type": "string", "format": "date-time" }
+       }
     }
   },
   "firestore": {
@@ -119,25 +81,17 @@
       "schema": "Post",
       "description": "Community posts"
     },
-    "comments": {
+    "posts/{postId}/comments": {
       "schema": "Comment",
       "description": "Threaded discussions"
-    },
-    "publications": {
-      "schema": "Post",
-      "description": "Approved research papers"
     },
     "events": {
       "schema": "Event",
       "description": "Upcoming activities"
     },
-    "manuscripts": {
-      "schema": "Manuscript",
-      "description": "User submissions"
-    },
-    "rigor_content": {
-      "schema": "RigorContent",
-      "description": "Dynamic rigor statements"
+    "meta": {
+      "schema": "Meta",
+      "description": "System state"
     }
   }
 }

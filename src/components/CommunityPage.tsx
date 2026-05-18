@@ -1,259 +1,462 @@
 import { motion, AnimatePresence } from 'motion/react';
-import React, { useState, useEffect } from 'react';
-import { db } from '../lib/firebase';
-import { collection, query, orderBy, onSnapshot, addDoc, serverTimestamp, doc, updateDoc, increment, where, getDocs } from 'firebase/firestore';
+import React, { useState, useEffect, useRef } from 'react';
+import { db, storage, handleFirestoreError, OperationType } from '../lib/firebase';
+import { 
+  collection, query, orderBy, onSnapshot, addDoc, serverTimestamp, 
+  doc, updateDoc, increment, where, getDocs, setDoc, deleteDoc, getDoc 
+} from 'firebase/firestore';
+import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { useAuth } from '../contexts/AuthContext';
+import { Heart, MessageSquare, Share2, Download, Plus, Send, X, FileText, HelpCircle, MoreVertical } from 'lucide-react';
+import ReactQuill from 'react-quill-new';
+import 'react-quill-new/dist/quill.snow.css';
+
+// --- Types ---
+interface Post {
+  id: string;
+  type: 'discussion' | 'research' | 'question';
+  title?: string;
+  author: string;
+  authorId: string;
+  category: 'Finance' | 'Economics' | 'Other';
+  content: string; // HTML for discussion/research, plain text for question
+  abstract?: string;
+  imageUrl?: string;
+  pdfUrl?: string;
+  likes: number;
+  commentCount: number;
+  createdAt: any;
+  seeded?: boolean;
+}
+
+interface Comment {
+  id: string;
+  authorId: string;
+  authorName: string;
+  text: string;
+  likes: number;
+  createdAt: any;
+  parentId?: string;
+}
+
+// --- Components ---
+
+interface CommentItemProps {
+  comment: Comment;
+  postId: string;
+  onReply: (parentId: string, authorName: string) => void;
+}
+
+const CommentItem: React.FC<CommentItemProps> = ({ 
+  comment, 
+  postId, 
+  onReply 
+}) => {
+  const { user } = useAuth();
+  
+  const handleLike = async () => {
+    if (!user) return;
+    await updateDoc(doc(db, `posts/${postId}/comments`, comment.id), {
+      likes: increment(1)
+    });
+  };
+
+  return (
+    <div className="flex gap-4">
+      <div className="w-8 h-8 rounded-full bg-crimson flex items-center justify-center text-white font-black text-[10px] shrink-0">
+        {comment.authorName?.[0]}
+      </div>
+      <div className="flex-1">
+        <div className="bg-cream p-4 rounded-xl border border-green-deep/5">
+          <div className="flex justify-between items-center mb-2">
+            <span className="text-xs font-black text-green-deep uppercase tracking-widest">{comment.authorName}</span>
+            <span className="text-[10px] text-green-deep/40 font-medium">
+              {comment.createdAt?.toDate ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(comment.createdAt.toDate()) : '...'}
+            </span>
+          </div>
+          <p className="text-sm text-green-deep/70 leading-relaxed">{comment.text}</p>
+        </div>
+        <div className="flex items-center gap-6 mt-2 ml-2">
+          <button 
+            onClick={handleLike}
+            className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-green-deep/40 hover:text-crimson transition-colors"
+          >
+            <Heart size={12} fill={comment.likes > 0 ? 'currentColor' : 'none'} className={comment.likes > 0 ? 'text-crimson' : ''} />
+            {comment.likes}
+          </button>
+          {!comment.parentId && (
+            <button 
+              onClick={() => onReply(comment.id, comment.authorName)}
+              className="text-[10px] font-black uppercase tracking-widest text-green-deep/40 hover:text-green-deep transition-colors"
+            >
+              Reply
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function CommentSection({ postId }: { postId: string }) {
   const { user, profile } = useAuth();
-  const [comments, setComments] = useState<any[]>([]);
+  const [comments, setComments] = useState<Comment[]>([]);
   const [newComment, setNewComment] = useState('');
+  const [replyTo, setReplyTo] = useState<{ id: string; name: string } | null>(null);
 
   useEffect(() => {
+    const path = `posts/${postId}/comments`;
     const qComments = query(
-      collection(db, 'comments'),
-      where('targetId', '==', postId),
-      orderBy('createdAt', 'asc')
+      collection(db, path),
+      orderBy('createdAt', 'desc')
     );
-    const unsubscribe = onSnapshot(qComments, (snapshot) => {
-      setComments(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
-    }, (error) => {
-      console.error("Comments subscription error:", error);
-    });
+    const unsubscribe = onSnapshot(qComments, 
+      (snapshot) => {
+        setComments(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Comment)));
+      },
+      (error) => handleFirestoreError(error, OperationType.GET, path)
+    );
     return () => unsubscribe();
   }, [postId]);
 
   const handleAddComment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !newComment.trim()) return;
+    const path = `posts/${postId}/comments`;
 
     try {
-      await addDoc(collection(db, 'comments'), {
-        targetId: postId,
+      const commentData: any = {
         authorId: user.uid,
         authorName: profile?.name || user.displayName || 'Anonymous',
-        content: newComment,
+        text: newComment,
+        likes: 0,
         createdAt: serverTimestamp(),
-      });
+      };
+      if (replyTo) {
+        commentData.parentId = replyTo.id;
+      }
+
+      await addDoc(collection(db, path), commentData);
       await updateDoc(doc(db, 'posts', postId), {
-        comments: increment(1)
+        commentCount: increment(1)
       });
       setNewComment('');
+      setReplyTo(null);
     } catch (error) {
-      console.error(error);
+      handleFirestoreError(error, OperationType.WRITE, path);
     }
   };
 
+  const rootComments = comments.filter(c => !c.parentId);
+  const getReplies = (parentId: string) => comments.filter(c => c.parentId === parentId);
+
   return (
-    <div className="mt-8 pt-8 border-t border-[#020617]/5">
-      <div className="space-y-6 mb-8">
-        {comments.map((comment) => (
-          <div key={comment.id} className="flex gap-4">
-            <div className="w-8 h-8 rounded-full bg-arthneeti-green/5 text-arthneeti-green border border-arthneeti-green/10 flex items-center justify-center text-[10px] font-black">
-              {comment.authorName?.[0]}
-            </div>
-            <div className="flex-1">
-              <div className="flex items-center gap-2 mb-1">
-                <span className="text-[10px] font-black text-[#020617]/80">{comment.authorName}</span>
-                <span className="text-[8px] text-[#020617]/30 uppercase font-bold tracking-widest">
-                  {comment.createdAt?.toDate ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(comment.createdAt.toDate()) : '...'}
-                </span>
-              </div>
-              <p className="text-sm text-[#020617]/70 leading-relaxed italic">{comment.content}</p>
-            </div>
-          </div>
-        ))}
-      </div>
-      
+    <div className="mt-8 pt-8 border-t border-green-deep/5 space-y-8">
       {user && (
-        <form onSubmit={handleAddComment} className="relative">
-          <input 
-            type="text"
+        <form onSubmit={handleAddComment} className="relative mb-12">
+          {replyTo && (
+            <div className="flex justify-between items-center bg-crimson/10 p-2 px-4 rounded mb-2">
+              <span className="text-[10px] font-black text-crimson uppercase tracking-widest">Replying to {replyTo.name}</span>
+              <button onClick={() => setReplyTo(null)} className="text-green-deep/40 hover:text-green-deep"><X size={14} /></button>
+            </div>
+          )}
+          <textarea 
             value={newComment}
             onChange={e => setNewComment(e.target.value)}
-            placeholder="Add a comment..."
-            className="w-full bg-[#fdfbf7] border border-[#0F6E56]/10 rounded-xl p-4 pr-12 text-sm text-[#020617] outline-none focus:border-arthneeti-green transition-all"
+            placeholder="Share your thoughts..."
+            className="w-full bg-cream border border-green-deep/5 rounded-xl p-5 text-sm text-green-deep outline-none focus:border-crimson transition-all resize-none h-24"
           />
           <button 
             type="submit"
             disabled={!newComment.trim()}
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-arthneeti-green hover:scale-110 transition-transform disabled:opacity-20"
+            className="absolute bottom-4 right-4 bg-green-deep text-white p-3 rounded-full hover:bg-crimson transition-all disabled:opacity-20"
           >
-            <span className="material-symbols-outlined text-xl">send</span>
+            <Send size={18} />
           </button>
         </form>
       )}
+
+      <div className="space-y-10">
+        {rootComments.map((comment) => (
+          <div key={comment.id} className="space-y-6">
+            <CommentItem 
+              comment={comment} 
+              postId={postId} 
+              onReply={(id, name) => setReplyTo({ id, name })} 
+            />
+            {/* Replies */}
+            <div className="ml-12 space-y-6 border-l-2 border-navy/5 pl-8">
+              {getReplies(comment.id).map(reply => (
+                <CommentItem 
+                  key={reply.id}
+                  comment={reply} 
+                  postId={postId} 
+                  onReply={(pid, name) => setReplyTo({ id: pid, name })} 
+                />
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
 
 export default function CommunityPage() {
   const { user, profile } = useAuth();
-  const [posts, setPosts] = useState<any[]>([]);
-  const [activeTab, setActiveTab] = useState('all');
-  const [showCreatePost, setShowCreatePost] = useState(false);
-  const [createMode, setCreateMode] = useState<'knowledge' | 'research'>('knowledge');
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [activeTab, setActiveTab] = useState<'discussions' | 'research' | 'questions'>('discussions');
+  const [showCreateModal, setShowCreateModal] = useState(false);
   const [expandedPost, setExpandedPost] = useState<string | null>(null);
   
-  const [newPost, setNewPost] = useState({ 
-    title: '', 
-    content: '', 
+  // Create Post State
+  const [isUploading, setIsUploading] = useState(false);
+  const [createData, setCreateData] = useState({
+    title: '',
+    category: 'Finance' as any,
+    content: '', // Rich text
     abstract: '',
-    category: '#NEPSE',
-    imageUrl: '',
-    fileUrl: '',
+    image: null as File | null,
+    pdf: null as File | null,
+    authorName: '', // Pre-filled but editable
   });
 
   useEffect(() => {
-    // Initial Seed of Posts
-    const seedPosts = async () => {
-      const postsRef = collection(db, 'posts');
-      const q = query(postsRef, where('authorId', '==', 'seed_user'));
-      const snapshot = await getDocs(q);
-      
-      if (snapshot.empty) {
-        const seedData = [
-          {
-            authorId: 'seed_user',
-            authorName: 'Akshat',
-            institution: 'Financial Analyst',
-            type: 'knowledge',
-            content: 'The dynamics of Financial Markets in Nepal are evolving rapidly. With increasing liquidity concerns and regulatory shifts, understanding the interplay between bank interest rates and market volatility is crucial for every retail investor.',
-            category: '#FinancialMarkets',
-            likes: 24,
-            comments: 0,
-            imageUrl: 'https://images.unsplash.com/photo-1611974714658-75d4f1ad33da?auto=format&fit=crop&q=80&w=2000',
-            createdAt: serverTimestamp()
-          },
-          {
-            authorId: 'seed_user',
-            authorName: 'Pranjal',
-            institution: 'Economic Researcher',
-            type: 'knowledge',
-            content: 'Nepal\'s Monetary Policy for the current fiscal year faces a challenging balancing act. While the NRB aims to curb inflation through tightened credit, the need for stimulating production-oriented sectors remains high to sustain growth.',
-            category: '#MonetaryPolicy',
-            likes: 18,
-            comments: 0,
-            imageUrl: 'https://images.unsplash.com/photo-1526304640581-d334cd06f69d?auto=format&fit=crop&q=80&w=2000',
-            createdAt: serverTimestamp()
-          },
-          {
-            authorId: 'seed_user',
-            authorName: 'Ujjwal',
-            institution: 'Market Strategist',
-            type: 'knowledge',
-            content: 'NEPSE has seen significant resistance at the current levels. As we look at the historical data, the accumulation phase seems to be nearing its end. Investors should keep a close eye on the volume trends before making aggressive entries.',
-            category: '#NEPSE',
-            likes: 31,
-            comments: 0,
-            imageUrl: 'https://images.unsplash.com/photo-1590283603385-17ffb3a7f29f?auto=format&fit=crop&q=80&w=2000',
-            createdAt: serverTimestamp()
-          },
-          {
-            authorId: 'seed_user',
-            authorName: 'Manash',
-            institution: 'Macro Economist',
-            type: 'knowledge',
-            content: 'Inflation remains a sticky point in the Nepalese economy. The rising costs of imports coupled with domestic supply chain bottlenecks are putting pressure on the average consumer\'s purchasing power. Strategic fiscal intervention is needed.',
-            category: '#Inflation',
-            likes: 15,
-            comments: 0,
-            imageUrl: 'https://images.unsplash.com/photo-1544377193-33dcf4d68fb5?auto=format&fit=crop&q=80&w=2000',
-            createdAt: serverTimestamp()
-          },
-          {
-            authorId: 'seed_user',
-            authorName: 'Aman',
-            institution: 'Portfolio Manager',
-            type: 'knowledge',
-            content: 'Fundamental Analysis is often overlooked in a bull run, but it\'s what saves you during a crash. Look for companies with strong cash flows, low debt-to-equity ratios, and consistent dividend histories in the Nepalese market.',
-            category: '#FundamentalAnalysis',
-            likes: 22,
-            comments: 0,
-            imageUrl: 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&q=80&w=2000',
-            createdAt: serverTimestamp()
-          },
-          {
-            authorId: 'seed_user',
-            authorName: 'Biraj',
-            institution: 'Technical Analyst',
-            type: 'knowledge',
-            content: 'Technical Analysis suggests a potential breakout in the banking sub-index. The RSI is showing positive divergence on the weekly charts, and the MACD is on the verge of a bullish crossover. Timing is everything.',
-            category: '#TechnicalAnalysis',
-            likes: 27,
-            comments: 0,
-            imageUrl: 'https://images.unsplash.com/photo-1551288049-bbbda536639a?auto=format&fit=crop&q=80&w=2000',
-            createdAt: serverTimestamp()
-          }
-        ];
+    if (profile) {
+      setCreateData(prev => ({ ...prev, authorName: profile.name }));
+    }
+  }, [profile]);
 
-        seedData.forEach(async (data) => {
-          await addDoc(collection(db, 'posts'), data);
+  // Seeding & Cleanup Logic
+  useEffect(() => {
+    const seedAndCleanup = async () => {
+      try {
+        const metaRef = doc(db, 'meta', 'seeded');
+        const metaSnap = await getDoc(metaRef);
+        
+        // 1. Hardened Cleanup: Remove any duplicates (identifiable by title and author)
+        const postsSnap = await getDocs(collection(db, 'posts'));
+        const seen = new Set<string>();
+        const toDelete: string[] = [];
+
+        postsSnap.docs.forEach(docSnap => {
+          const data = docSnap.data();
+          const identifier = `${data.title}-${data.author}`;
+          if (seen.has(identifier)) {
+            toDelete.push(docSnap.id);
+          } else {
+            seen.add(identifier);
+          }
         });
+
+        if (toDelete.length > 0) {
+          console.log(`Cleaning up ${toDelete.length} duplicate posts...`);
+          for (const id of toDelete) {
+            await deleteDoc(doc(db, 'posts', id));
+          }
+        }
+        
+        // 2. Controlled Seeding
+        const metaRefV6 = doc(db, 'meta', 'seeded_v6');
+        const metaSnapV6 = await getDoc(metaRefV6);
+
+        if (!metaSnapV6.exists()) {
+          const seededPosts = [
+            {
+              title: "Fundamental Analysis of Stocks: Reading a Company Before You Invest",
+              author: "Akshat Karki",
+              category: "Finance",
+              type: "discussion",
+              createdAt: serverTimestamp(),
+              likes: 47,
+              commentCount: 0,
+              seeded: true,
+              content: `Before you buy a single share of any company, you owe it to yourself — and your money — to actually understand what that business does, how it makes money, and whether the price you are being asked to pay is reasonable. This is the essence of fundamental analysis, and it is the single most important skill separating investors from gamblers. Start with the income statement, which tells you whether the company is genuinely profitable — look at revenue growth over multiple years, not just one good quarter, and pay attention to net profit margins, because a company selling billions but keeping almost nothing is a red flag. Move to the balance sheet next, where you get a honest picture of financial health: how much debt does the company carry relative to its equity, does it have enough liquid assets to survive a bad year, and is it consistently generating more than it owes. The cash flow statement is arguably the most telling of all three, because profit on paper can be manipulated through accounting choices, but cash moving in and out of a business is much harder to fake — a company consistently generating strong operating cash flow is usually a company with a real, functioning business model. In the Nepali context, when analyzing NEPSE-listed companies — particularly banks, hydropower projects, and insurance firms — pay close attention to metrics like earnings per share (EPS), price-to-earnings ratio (P/E), net worth per share, and return on equity (ROE), all of which are publicly available through the company's annual reports and the NEPSE website itself. Beyond the numbers, ask qualitative questions too: does this company have a competitive advantage, is management trustworthy and transparent, does the industry it operates in have long-term growth potential in Nepal's developing economy. Numbers tell you what a company has done — judgment tells you what it is likely to do next — and fundamental analysis is the disciplined practice of combining both before you commit your hard-earned money.`,
+              imageUrl: "https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&q=80&w=1000"
+            },
+            {
+              title: "Technical Analysis of Stocks: How to Read Charts Like a Trader",
+              author: "Manash Koirala",
+              category: "Finance",
+              type: "discussion",
+              createdAt: serverTimestamp(),
+              likes: 38,
+              commentCount: 0,
+              seeded: true,
+              content: `Where fundamental analysis asks what a company is worth, technical analysis asks what the market is doing right now — and for active traders, that distinction is everything. Technical analysis is the practice of reading price charts, volume patterns, and momentum indicators to forecast where a stock is likely to move next, based on the simple but powerful premise that all known information about a stock is already reflected in its price, and that human behavior in markets tends to repeat itself in recognizable patterns. The first thing any aspiring trader needs to get comfortable with is the candlestick chart — each candle tells you four things about a given time period: the opening price, the closing price, the highest point reached, and the lowest point touched — and learning to read clusters of these candles reveals whether buyers or sellers are currently in control of a stock. From there, support and resistance levels become your map: support is a price floor where buying interest has historically been strong enough to stop a stock from falling further, while resistance is a ceiling where selling pressure tends to overpower buyers — and when a stock decisively breaks through either level on high volume, it often signals the beginning of a significant move. Moving averages — particularly the 50-day and 200-day — smooth out the noise of daily price swings and help traders identify the broader trend direction, with the widely watched "golden cross" occurring when the shorter average crosses above the longer one, historically signaling bullish momentum. Indicators like the Relative Strength Index (RSI) tell you whether a stock is overbought or oversold, the MACD helps identify shifts in momentum before they fully materialize in price, and volume analysis confirms whether a price move has genuine conviction behind it or is likely to reverse. In the context of NEPSE, technical analysis is particularly relevant because the market is still developing in terms of information transparency, meaning price action and volume patterns often reveal institutional and broker behavior before any news becomes public — watching for unusual volume spikes, breakouts from consolidation zones, and trend reversals on the NEPSE chart can give alert traders a meaningful edge. The most important thing to internalize about technical analysis, however, is that no indicator is a crystal ball — they are probabilistic tools, not guarantees, and the best traders use them not to predict the future with certainty but to identify high-probability setups where the potential reward clearly justifies the risk being taken.`,
+              imageUrl: "https://images.unsplash.com/photo-1611974714658-75d4f1ad33da?auto=format&fit=crop&q=80&w=1000"
+            },
+            {
+              title: "Budgeting & Saving: The Financial Foundation You Can't Skip",
+              author: "Pranjal Khatiwada",
+              category: "Finance",
+              type: "discussion",
+              createdAt: serverTimestamp(),
+              likes: 55,
+              commentCount: 0,
+              seeded: true,
+              content: `Before you invest a single rupee, you need to know where your rupees are going. Budgeting is not about restriction — it's about intention. This post covers the 50/30/20 rule adapted for Nepali students and young earners, how to track expenses (apps, spreadsheets, or just a notebook), and how to build an emergency fund before you think about the stock market. We'll also cover the psychology of saving — why it's hard, why lifestyle inflation is dangerous, and how small habits compound into wealth over time. Financial freedom starts with knowing your numbers. This is the foundation. Everything else is built on top of it.`,
+              imageUrl: "https://images.unsplash.com/photo-1579621970563-ebec7560ff3e?auto=format&fit=crop&q=80&w=1000"
+            },
+            {
+              title: "Investment Roadmap for Beginners: Where to Start and How to Grow",
+              author: "Ujjwal Dhungana",
+              category: "Finance",
+              type: "discussion",
+              createdAt: serverTimestamp(),
+              likes: 62,
+              commentCount: 0,
+              seeded: true,
+              content: `Starting your investment journey in Nepal begins with one essential step: understanding what you are getting into before putting a single rupee at risk. The Nepal Stock Exchange (NEPSE) is the country's only stock market, and for most Nepalese beginners, it represents the most accessible entry point into formal investing. Before diving in, you need a DEMAT account — opened through your bank or a licensed broker — which is essentially a digital wallet that holds your shares. From there, the smartest move is not to chase hot stocks based on tips from friends or social media, but to start with what you actually understand. Many beginners in Nepal find it useful to look at companies they interact with daily — banks, hydropower firms, insurance companies — since these sectors dominate NEPSE and tend to be more stable than speculative counters. Mutual funds are another underrated starting point, particularly for those who do not yet have the confidence or time to pick individual stocks, as they pool money across many securities and spread the risk. The honest truth about NEPSE is that it can be volatile — prices swing with political news, interest rate changes from Nepal Rastra Bank, and even seasonal liquidity patterns tied to agricultural cycles and remittance flows. This means patience is not just a virtue here; it is a strategy. Growing your investments over time means consistently reinvesting returns, gradually learning to read financial statements of listed companies, and resisting the very human urge to panic-sell during market dips. Nepal's capital market is still maturing, which cuts both ways — there is real risk, but also real opportunity for those who take the time to learn the rules of the game before playing it .`,
+              imageUrl: "https://images.unsplash.com/photo-1590283603385-17ffb3a7f29f?auto=format&fit=crop&q=80&w=1000"
+            },
+            {
+              title: "Why Is Gold So Popular Right Now? A Macroeconomic Perspective",
+              author: "Aman",
+              category: "Economics",
+              type: "discussion",
+              createdAt: serverTimestamp(),
+              likes: 41,
+              commentCount: 0,
+              seeded: true,
+              content: `Gold's extraordinary rally — surging over 60% in 2025 and briefly surpassing $5,500 per ounce — is no accident. It reflects a confluence of powerful macroeconomic forces reshaping the global financial landscape. Persistent inflation has eroded confidence in paper currencies, driving investors toward hard assets that preserve real purchasing power. Meanwhile, central banks — particularly in emerging markets like China, India, and Turkey — have been buying gold at record levels, seeking to reduce dependence on the US dollar following the weaponization of dollar-based sanctions against Russia. This broader de-dollarization trend, combined with a weakening dollar index, has made gold increasingly attractive as a neutral, sovereign-free store of value. Compounding this, an exceptionally volatile geopolitical environment — marked by ongoing conflicts and US-China tensions — has embedded a significant "fear premium" into prices. On the monetary policy side, the US Federal Reserve's rate-cutting cycle has lowered the opportunity cost of holding non-yielding gold, while record ETF inflows have brought the rally within reach of everyday investors. Taken together, gold's rise is less a speculative bubble and more a rational, broad-based response to a world questioning the reliability of traditional financial systems — making it one of the most important macroeconomic stories of our time.`,
+              imageUrl: "https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?auto=format&fit=crop&q=80&w=1000"
+            },
+            {
+              title: "How to Educate Yourself Financially: A Self-Learning Roadmap",
+              author: "Biraj",
+              category: "Finance",
+              type: "discussion",
+              createdAt: serverTimestamp(),
+              likes: 33,
+              commentCount: 0,
+              seeded: true,
+              content: `Financial education rarely comes from a single book, course, or moment of inspiration — it builds slowly, through consistent curiosity and the willingness to learn from both theory and real-world mistakes. The most honest starting point is admitting what you do not know, because most people's financial blind spots are not about complex instruments or advanced mathematics — they are about basics like how interest compounds, what inflation actually does to savings, and why diversification matters. From there, the self-learning journey has a natural progression: start with personal finance fundamentals — budgeting, debt management, emergency funds — before ever touching investment concepts. Books like Robert Kiyosaki's Rich Dad Poor Dad, Morgan Housel's The Psychology of Money, and Benjamin Graham's The Intelligent Investor are widely recommended not because they give you stock tips, but because they reshape how you think about money entirely. Once the mindset is in place, move into understanding how markets work — read annual reports of companies you are curious about, follow credible financial news sources, and study how economic indicators like inflation, interest rates, and GDP growth connect to asset prices. In the Nepali context, this means paying attention to Nepal Rastra Bank's monetary policy announcements, understanding how remittance flows affect liquidity in the economy, and following NEPSE trends with analytical eyes rather than speculative ones. YouTube channels, podcasts, and free platforms like Investopedia have made quality financial education more accessible than ever, but the real differentiator is application — tracking your own spending, paper-trading before investing real money, and discussing ideas with peers who challenge your thinking. Financial literacy is ultimately a lifelong practice, not a destination, and the people who grow their wealth most consistently are almost always the ones who never stopped treating themselves as students of money.`,
+              imageUrl: "https://images.unsplash.com/photo-1491843384429-30494622eb02?auto=format&fit=crop&q=80&w=1000"
+            }
+          ];
+
+          // Check for existing before seeding to avoid duplicates
+          for (const p of seededPosts) {
+            const existingQ = query(collection(db, 'posts'), where('title', '==', p.title), where('author', '==', p.author));
+            const existingSnap = await getDocs(existingQ);
+            if (existingSnap.empty) {
+              await addDoc(collection(db, 'posts'), p);
+            } else {
+              // Update content for existing seeded posts to reflect changes in central data
+              const docId = existingSnap.docs[0].id;
+              await updateDoc(doc(db, 'posts', docId), { content: p.content });
+            }
+          }
+          await setDoc(metaRefV6, { seededAt: serverTimestamp() });
+        }
+      } catch (error) {
+        console.warn("Seeding or Cleanup failed/skipped", error);
       }
     };
-
-    seedPosts();
-
-    const qPosts = query(collection(db, 'posts'), orderBy('createdAt', 'desc'));
-    const unsubscribe = onSnapshot(qPosts, (snapshot) => {
-      setPosts(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
-    }, (error) => {
-      console.error("Posts subscription error:", error);
-    });
-    return () => unsubscribe();
+    seedAndCleanup();
   }, []);
 
-  const handleCreatePost = async (e: React.FormEvent) => {
+// Listen for Posts
+useEffect(() => {
+  const path = 'posts';
+  const qPosts = query(collection(db, path), orderBy('createdAt', 'desc'));
+  const unsubscribe = onSnapshot(qPosts, 
+    (snapshot) => {
+      setPosts(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Post)));
+    },
+    (error) => {
+      // Non-auth users might hit this if rules change, but we allow public read
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+  return () => unsubscribe();
+}, []);
+
+const handleLike = async (postId: string) => {
+  if (!user) return;
+  const postRef = doc(db, 'posts', postId);
+  const likePath = `posts/${postId}/likes/${user.uid}`;
+  const likeRef = doc(db, likePath);
+  
+  try {
+    const likeSnap = await getDoc(likeRef);
+    if (likeSnap.exists()) {
+       await deleteDoc(likeRef);
+       await updateDoc(postRef, { likes: increment(-1) });
+    } else {
+       await setDoc(likeRef, { likedAt: serverTimestamp() });
+       await updateDoc(postRef, { likes: increment(1) });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, likePath);
+  }
+};
+
+  const handleShare = (postId: string) => {
+    const url = `${window.location.origin}/community?post=${postId}`;
+    navigator.clipboard.writeText(url);
+    alert('Link copied to clipboard!'); // Replace with toast later
+  };
+
+  const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
+    setIsUploading(true);
 
     try {
+      let imageUrl = '';
+      let pdfUrl = '';
+
+      if (createData.image) {
+        const imageRef = ref(storage, `posts/${Date.now()}_${createData.image.name}`);
+        await uploadBytes(imageRef, createData.image);
+        imageUrl = await getDownloadURL(imageRef);
+      }
+
+      if (createData.pdf) {
+        const pdfRef = ref(storage, `research/${Date.now()}_${createData.pdf.name}`);
+        await uploadBytes(pdfRef, createData.pdf);
+        pdfUrl = await getDownloadURL(pdfRef);
+      }
+
       const postData: any = {
+        type: activeTab === 'discussions' ? 'discussion' : activeTab === 'research' ? 'research' : 'question',
+        title: createData.title,
+        author: createData.authorName,
         authorId: user.uid,
-        authorName: profile?.name || user.displayName || 'Contributor',
-        institution: profile?.institution || 'Arthneeti Member',
-        type: createMode,
+        category: createData.category,
+        content: createData.content,
+        abstract: createData.abstract,
+        imageUrl,
+        pdfUrl,
         likes: 0,
-        comments: 0,
+        commentCount: 0,
         createdAt: serverTimestamp(),
       };
 
-      if (createMode === 'knowledge') {
-        postData.content = newPost.content;
-        postData.category = newPost.category;
-        postData.imageUrl = newPost.imageUrl;
-      } else {
-        postData.title = newPost.title;
-        postData.abstract = newPost.abstract;
-        postData.content = newPost.content; // Body for research
-        postData.tags = newPost.category.split(',').map(t => t.trim());
-        postData.fileUrl = newPost.fileUrl;
-      }
-
       await addDoc(collection(db, 'posts'), postData);
-      setShowCreatePost(false);
-      setNewPost({ title: '', content: '', abstract: '', category: '#NEPSE', imageUrl: '', fileUrl: '' });
+      setShowCreateModal(false);
+      setCreateData({
+        title: '',
+        category: 'Finance',
+        content: '',
+        abstract: '',
+        image: null,
+        pdf: null,
+        authorName: profile?.name || '',
+      });
     } catch (error) {
-      console.error(error);
-    }
-  };
-
-  const handleLike = async (postId: string) => {
-    if (!user) return;
-    try {
-      // Optimistic update
-      setPosts(prev => prev.map(p => p.id === postId ? { ...p, likes: (p.likes || 0) + 1 } : p));
-      await updateDoc(doc(db, 'posts', postId), { likes: increment(1) });
-    } catch (error) {
-      console.error(error);
+      handleFirestoreError(error, OperationType.WRITE, 'posts');
+    } finally {
+      setIsUploading(false);
     }
   };
 
   const filteredPosts = posts.filter(p => {
-    if (activeTab === 'all') return true;
-    if (activeTab === 'knowledge') return p.type === 'knowledge';
+    if (activeTab === 'discussions') return p.type === 'discussion';
     if (activeTab === 'research') return p.type === 'research';
+    if (activeTab === 'questions') return p.type === 'question';
     return true;
   });
 
@@ -261,293 +464,324 @@ export default function CommunityPage() {
     <motion.main 
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      className="max-w-7xl mx-auto px-4 md:px-12 py-12"
+      className="max-w-4xl mx-auto px-6 py-20"
     >
-      <header className="mb-16 flex flex-col md:flex-row justify-between items-end gap-8">
+      <header className="flex flex-col md:flex-row justify-between items-end gap-8 mb-16">
         <div>
-          <span className="text-[10px] font-black text-arthneeti-green mb-4 block uppercase tracking-[0.4em]">COMMUNITY DISCOURSE</span>
-          <h1 className="font-newsreader text-6xl text-[#020617] italic tracking-tight">Community Feed</h1>
+          <span className="text-[10px] font-black text-crimson mb-4 block uppercase tracking-[0.4em]">COMMUNITY</span>
+          <h1 className="text-5xl md:text-7xl text-green-deep italic font-display">Intelligence Feed</h1>
         </div>
+        
         {user && (
           <button 
-            onClick={() => setShowCreatePost(true)}
-            className="px-8 py-5 bg-arthneeti-green text-white text-[10px] font-black uppercase tracking-[0.3em] rounded-2xl hover:bg-[#064e3b] transition-all shadow-xl flex items-center gap-3"
+            onClick={() => setShowCreateModal(true)}
+            className="bg-crimson text-white px-8 py-4 rounded text-xs font-black uppercase tracking-widest hover:bg-royal transition-all shadow-xl flex items-center gap-3"
           >
-            <span className="material-symbols-outlined text-sm">edit</span>
-            NEW CONTRIBUTION
+            <Plus size={16} strokeWidth={3} />
+            {activeTab === 'questions' ? 'Ask Question' : activeTab === 'research' ? 'Submit Research' : 'Create Post'}
           </button>
         )}
       </header>
 
       {/* Tabs */}
-      <div className="flex gap-12 border-b border-[#020617]/10 mb-12">
-        {[
-          { id: 'all', label: 'All Feed' },
-          { id: 'knowledge', label: 'Knowledge' },
-          { id: 'research', label: 'Research Papers' },
-        ].map(tab => (
-          <button 
-            key={tab.id}
-            onClick={() => setActiveTab(tab.id)}
-            className={`text-[10px] font-black uppercase tracking-[0.2em] pb-6 relative transition-all ${activeTab === tab.id ? 'text-arthneeti-green' : 'text-[#020617]/30 hover:text-[#020617]'}`}
+      <div className="flex gap-12 border-b border-green-deep/5 mb-16 overflow-x-auto">
+        {(['discussions', 'research', 'questions'] as const).map(tab => (
+          <button
+            key={tab}
+            onClick={() => setActiveTab(tab)}
+            className={`pb-6 text-xs font-black uppercase tracking-[0.2em] relative transition-all whitespace-nowrap ${
+              activeTab === tab ? 'text-crimson' : 'text-green-deep/40 hover:text-green-deep'
+            }`}
           >
-            {tab.label}
-            {activeTab === tab.id && <motion.div layoutId="feedTab" className="absolute bottom-[-1px] left-0 w-full h-1 bg-arthneeti-green" />}
+            {tab}
+            {activeTab === tab && (
+              <motion.div layoutId="tabLine" className="absolute bottom-[-1px] left-0 w-full h-1 bg-crimson rounded-full" />
+            )}
           </button>
         ))}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-12">
-        {/* Main Feed */}
-        <div className="lg:col-span-8 space-y-8">
-          <AnimatePresence mode="popLayout">
-            {filteredPosts.map((post) => (
-              <motion.article 
-                key={post.id}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                className={`bg-white rounded-[44px] border border-[#0F6E56]/10 p-10 hover:shadow-2xl transition-all duration-500 group ${post.type === 'research' ? 'border shadow-sm' : ''}`}
-              >
-                <div className="flex justify-between items-start mb-8">
-                  <div className="flex items-center gap-4">
-                    <div className="w-12 h-12 bg-[#FDFBF7] border border-[#0F6E56]/10 rounded-full flex items-center justify-center font-bold text-arthneeti-green shadow-inner">
-                      {post.authorName?.[0]}
+      {/* Feed */}
+      <div className="space-y-12">
+        {activeTab === 'questions' && user && (
+           <div className="bg-white p-8 rounded-2xl border border-green-deep/5 shadow-sm mb-12">
+              <div className="flex gap-4">
+                 <div className="w-10 h-10 rounded-full bg-crimson flex items-center justify-center text-white font-black text-sm shrink-0 uppercase">
+                    {profile?.name?.[0] || user.displayName?.[0]}
+                 </div>
+                 <div className="flex-1 space-y-4">
+                    <textarea 
+                      placeholder="What's your question today?"
+                      className="w-full bg-cream border-none outline-none text-green-deep placeholder:text-green-deep/30 resize-none font-medium h-24 p-2 rounded"
+                      value={createData.content}
+                      onChange={e => setCreateData({...createData, content: e.target.value})}
+                    />
+                    <div className="flex justify-between items-center gap-4">
+                       <div className="flex gap-2">
+                          {['Finance', 'Economics', 'Business', 'Policy', 'Other'].map(cat => (
+                            <button
+                              key={cat}
+                              onClick={() => setCreateData({...createData, category: cat as any})}
+                              className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest border transition-all ${
+                                createData.category === cat ? 'bg-royal border-royal text-white' : 'border-green-deep/10 text-green-deep/40 hover:border-royal/50'
+                              }`}
+                            >
+                              {cat}
+                            </button>
+                          ))}
+                       </div>
+                       <button 
+                        onClick={handleCreateSubmit}
+                        disabled={!createData.content.trim() || isUploading}
+                        className="bg-crimson text-white px-8 py-3 rounded text-[10px] font-black uppercase tracking-widest hover:bg-royal transition-all disabled:opacity-20"
+                       >
+                         Post Question
+                       </button>
                     </div>
-                    <div>
-                      <h4 className="text-sm font-bold text-[#020617]">{post.authorName}</h4>
-                      <p className="text-[10px] text-[#020617]/40 uppercase font-black tracking-widest">{post.institution}</p>
-                    </div>
+                 </div>
+              </div>
+           </div>
+        )}
+
+        <AnimatePresence mode="popLayout">
+          {filteredPosts.map((post) => (
+            <motion.article
+              key={post.id}
+              initial={{ opacity: 0, y: 30 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              className="bg-white rounded-2xl border border-green-deep/5 shadow-sm p-8 md:p-12 hover:shadow-xl transition-all duration-500 overflow-hidden"
+            >
+              <div className="flex justify-between items-start mb-8">
+                <div className="flex items-center gap-4">
+                  <div className="w-10 h-10 rounded-full bg-royal flex items-center justify-center text-white font-black text-sm uppercase">
+                    {post.author?.[0]}
                   </div>
-                  <div className="flex items-center gap-3">
-                    <span className={`px-4 py-1.5 rounded-full text-[9px] font-bold uppercase tracking-widest ${post.type === 'research' ? 'bg-amber-100 text-amber-800' : 'bg-arthneeti-green/10 text-arthneeti-green'}`}>
-                      {post.type}
-                    </span>
-                    <span className="text-[9px] text-[#020617]/40 font-bold uppercase tracking-widest">
-                      {post.createdAt?.toDate ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: 'numeric' }).format(post.createdAt.toDate()) : 'Recent'}
-                    </span>
+                  <div>
+                    <h4 className="text-xs font-black text-green-deep uppercase tracking-widest">{post.author}</h4>
+                    <div className="flex items-center gap-3">
+                      <span className="text-[9px] font-black text-crimson uppercase tracking-widest bg-crimson/10 px-2 py-0.5 rounded">{post.category}</span>
+                      <span className="text-[9px] font-medium text-green-deep/40 uppercase tracking-widest">
+                        {post.createdAt?.toDate ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(post.createdAt.toDate()) : '...'}
+                      </span>
+                    </div>
                   </div>
                 </div>
+                <button className="text-green-deep/20 hover:text-green-deep transition-colors"><MoreVertical size={16} /></button>
+              </div>
 
-                {post.type === 'knowledge' ? (
-                  <>
-                    <p className="text-lg text-[#020617] leading-relaxed mb-8 whitespace-pre-wrap italic">
-                      {post.content}
-                    </p>
-                    <div className="text-arthneeti-green font-bold text-sm mb-8">{post.category}</div>
-                    {post.imageUrl && (
-                      <div className="rounded-[32px] overflow-hidden mb-8 border border-[#0F6E56]/10 max-h-[500px] shadow-sm">
-                        <img src={post.imageUrl} alt="Context" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700" referrerPolicy="no-referrer" />
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <h3 className="font-newsreader text-4xl text-[#020617] italic mb-4 leading-tight group-hover:text-arthneeti-green transition-colors">
-                      {post.title}
-                    </h3>
-                    <p className="text-base text-[#020617]/60 leading-relaxed italic mb-8 line-clamp-3">
-                      "{post.abstract}"
-                    </p>
-                    <div className="flex flex-wrap gap-2 mb-8">
-                      {(post.tags || []).map((tag: string) => (
-                        <span key={tag} className="text-[10px] font-bold text-[#020617]/40">#{tag}</span>
-                      ))}
+              {post.type === 'discussion' && (
+                <>
+                  <h3 
+                    onClick={() => setExpandedPost(expandedPost === post.id ? null : post.id)}
+                    className="text-3xl md:text-4xl text-green-deep italic font-display mb-8 cursor-pointer hover:text-crimson transition-colors leading-tight"
+                  >
+                    {post.title}
+                  </h3>
+                  {post.imageUrl && (
+                    <div className="aspect-video rounded-xl overflow-hidden mb-8 border border-green-deep/5">
+                      <img src={post.imageUrl} alt={post.title} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
                     </div>
-                    <div className="flex gap-4 mb-8">
-                       <button className="flex-1 bg-[#FDFBF7] border border-[#0F6E56]/20 py-4 rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-arthneeti-green hover:text-white transition-all flex items-center justify-center gap-2">
-                        <span className="material-symbols-outlined text-sm">menu_book</span>
-                        READ FULL PAPER
-                      </button>
-                      <button className="px-6 border border-[#0F6E56]/20 py-4 rounded-xl text-[10px] font-black uppercase tracking-widest hover:text-amber-600 transition-all">
-                        CITE
-                      </button>
-                    </div>
-                  </>
-                )}
-
-                <div className="flex items-center justify-between border-t border-[#020617]/5 pt-8">
-                  <div className="flex items-center gap-8">
-                    <button 
-                      onClick={() => handleLike(post.id)}
-                      className="flex items-center gap-2 text-[#020617]/40 hover:text-arthneeti-green transition-all group/btn"
-                    >
-                      <span className="material-symbols-outlined text-xl group-hover/btn:scale-125 transition-transform">favorite</span>
-                      <span className="text-[10px] font-black">{post.likes || 0}</span>
-                    </button>
-                    <button 
-                      onClick={() => setExpandedPost(expandedPost === post.id ? null : post.id)}
-                      className={`flex items-center gap-2 transition-all ${expandedPost === post.id ? 'text-arthneeti-green' : 'text-[#020617]/40 hover:text-arthneeti-green'}`}
-                    >
-                      <span className="material-symbols-outlined text-xl">chat_bubble</span>
-                      <span className="text-[10px] font-black">{post.comments || 0}</span>
-                    </button>
-                    <button className="flex items-center gap-2 text-[#020617]/40 hover:text-arthneeti-green transition-all">
-                      <span className="material-symbols-outlined text-xl">ios_share</span>
-                    </button>
+                  )}
+                  <div className={`text-green-deep/70 leading-relaxed font-sans mb-8 ${expandedPost === post.id ? '' : 'line-clamp-3'}`}>
+                    <div dangerouslySetInnerHTML={{ __html: post.content }} />
                   </div>
-                  <button className="text-[#020617]/20 hover:text-amber-500 transition-all">
-                    <span className="material-symbols-outlined text-xl">bookmark</span>
+                  {!expandedPost && post.content.length > 200 && (
+                    <button 
+                      onClick={() => setExpandedPost(post.id)}
+                      className="text-crimson text-[10px] font-black uppercase tracking-widest hover:underline mb-8 block"
+                    >
+                      Read more →
+                    </button>
+                  )}
+                </>
+              )}
+
+              {post.type === 'research' && (
+                <div className="bg-cream p-10 rounded-xl border border-green-deep/5 flex flex-col items-center text-center">
+                  <div className="w-20 h-20 bg-white rounded-full flex items-center justify-center text-royal mb-8 shadow-sm">
+                    <FileText size={40} />
+                  </div>
+                  <h3 className="text-3xl text-green-deep italic font-display mb-4">{post.title}</h3>
+                  <p className="text-green-deep/60 text-sm italic font-sans max-w-lg mb-8">"{post.abstract}"</p>
+                  <a 
+                    href={post.pdfUrl} 
+                    target="_blank" 
+                    rel="noreferrer"
+                    className="flex items-center gap-3 bg-green-deep text-white px-8 py-4 rounded text-xs font-black uppercase tracking-widest hover:bg-crimson transition-all"
+                  >
+                    <Download size={14} /> Download PDF
+                  </a>
+                </div>
+              )}
+
+              {post.type === 'question' && (
+                <div className="space-y-6">
+                  <p className="text-2xl text-green-deep leading-relaxed font-display italic">"{post.content}"</p>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between mt-12 pt-8 border-t border-green-deep/5">
+                <div className="flex gap-8">
+                  <button 
+                    onClick={() => handleLike(post.id)}
+                    className="flex items-center gap-2 group"
+                  >
+                    <Heart size={18} className="text-green-deep/20 group-hover:text-crimson transition-colors" />
+                    <span className="text-[10px] font-black text-green-deep/40 uppercase tracking-widest">{post.likes}</span>
+                  </button>
+                  <button 
+                    onClick={() => setExpandedPost(expandedPost === post.id ? null : post.id)}
+                    className={`flex items-center gap-2 group ${expandedPost === post.id ? 'text-crimson' : 'text-green-deep/20 hover:text-crimson transition-colors'}`}
+                  >
+                    <MessageSquare size={18} />
+                    <span className="text-[10px] font-black text-green-deep/40 uppercase tracking-widest group-hover:text-crimson">{post.commentCount}</span>
+                  </button>
+                  <button 
+                    onClick={() => handleShare(post.id)}
+                    className="text-green-deep/20 hover:text-royal transition-colors"
+                  >
+                    <Share2 size={18} />
                   </button>
                 </div>
+              </div>
 
-                <AnimatePresence>
-                  {expandedPost === post.id && (
-                    <motion.div
-                      initial={{ height: 0, opacity: 0 }}
-                      animate={{ height: 'auto', opacity: 1 }}
-                      exit={{ height: 0, opacity: 0 }}
-                      className="overflow-hidden"
-                    >
-                      <CommentSection postId={post.id} />
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </motion.article>
-            ))}
-          </AnimatePresence>
-        </div>
-
-        {/* Sidebar */}
-        <div className="lg:col-span-4 space-y-12">
-          <section className="bg-arthneeti-green text-white p-12 rounded-[52px] shadow-2xl relative overflow-hidden">
-            <div className="absolute top-0 right-0 w-32 h-32 bg-white/5 rounded-full blur-3xl -mr-16 -mt-16" />
-            <h3 className="font-newsreader text-2xl italic mb-8">Trending Topics</h3>
-            <div className="space-y-6">
-              {['#NEPSE', '#IPO', '#Budget2024', '#MonetaryPolicy', '#Inflation'].map((tag, i) => (
-                <div key={tag} className="flex justify-between items-center group cursor-pointer">
-                  <span className="text-sm font-bold tracking-tight group-hover:text-amber-400 transition-colors">{tag}</span>
-                  <span className="text-[10px] font-black text-white/30">{124 - (i*15)} posts</span>
-                </div>
-              ))}
-            </div>
-            <button className="w-full mt-10 py-4 border border-white/20 rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-white hover:text-arthneeti-green transition-all">
-              EXPLORE ALL
-            </button>
-          </section>
-
-          <section className="bg-white p-10 rounded-[48px] border border-[#0F6E56]/10 shadow-sm">
-            <h3 className="font-newsreader text-2xl italic mb-8 text-[#020617]">Top Contributors</h3>
-            <div className="space-y-8">
-              {['Akshat', 'Pranjal', 'Ujjwal', 'Manash', 'Aman', 'Biraj'].map((name, i) => (
-                <div key={name} className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-full bg-[#FDFBF7] border border-[#0F6E56]/20 flex items-center justify-center text-[10px] font-black shadow-sm text-arthneeti-green">
-                      {i+1}
-                    </div>
-                    <span className="text-sm font-black text-[#020617]/80">{name}</span>
-                  </div>
-                  <span className="material-symbols-outlined text-amber-500 text-sm">verified</span>
-                </div>
-              ))}
-            </div>
-          </section>
-        </div>
+              <AnimatePresence>
+                {expandedPost === post.id && (
+                  <motion.div
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: 'auto', opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    className="overflow-hidden"
+                  >
+                     <CommentSection postId={post.id} />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </motion.article>
+          ))}
+        </AnimatePresence>
       </div>
 
       {/* Create Modal */}
       <AnimatePresence>
-        {showCreatePost && (
-          <motion.div 
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[100] bg-[#020617]/60 backdrop-blur-md flex items-center justify-center p-4"
-          >
-            <motion.div 
-              initial={{ scale: 0.95, y: 20 }}
-              animate={{ scale: 1, y: 0 }}
-              className="bg-white border border-[#0F6E56]/10 p-12 rounded-[52px] max-w-2xl w-full shadow-2xl relative max-h-[90vh] overflow-y-auto"
+        {showCreateModal && (
+          <div className="fixed inset-0 z-[100] bg-green-deep/80 backdrop-blur-md flex items-center justify-center p-4">
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              className="bg-white p-8 md:p-12 rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto relative shadow-2xl"
             >
-              <div className="flex justify-between items-center mb-10">
-                <h3 className="font-newsreader text-4xl text-[#020617] italic">New Contribution</h3>
-                <button onClick={() => setShowCreatePost(false)} className="material-symbols-outlined text-[#020617]/20 hover:text-[#020617]">close</button>
-              </div>
+              <button 
+                onClick={() => setShowCreateModal(false)}
+                className="absolute top-8 right-8 text-green-deep/20 hover:text-green-deep transition-colors"
+              >
+                <X size={24} />
+              </button>
 
-               <div className="flex bg-[#FDFBF7] p-1.5 rounded-2xl mb-10 border border-[#0F6E56]/10">
-                  <button 
-                    onClick={() => setCreateMode('knowledge')}
-                    className={`flex-1 py-4 text-[10px] font-black uppercase tracking-widest rounded-xl transition-all ${createMode === 'knowledge' ? 'bg-white text-arthneeti-green shadow-xl border border-[#0F6E56]/5' : 'text-[#020617]/30'}`}
-                  >
-                    KNOWLEDGE POST
-                  </button>
-                  <button 
-                    onClick={() => setCreateMode('research')}
-                    className={`flex-1 py-4 text-[10px] font-black uppercase tracking-widest rounded-xl transition-all ${createMode === 'research' ? 'bg-white text-arthneeti-green shadow-xl border border-[#0F6E56]/5' : 'text-[#020617]/30'}`}
-                  >
-                    RESEARCH PAPER
-                  </button>
-                </div>
+              <h2 className="font-display text-4xl text-green-deep italic mb-10">
+                {activeTab === 'research' ? 'Submit Research' : 'Create New Post'}
+              </h2>
 
-                <form onSubmit={handleCreatePost} className="space-y-6">
-                  {createMode === 'research' && (
-                    <>
-                      <div className="space-y-2">
-                        <label className="text-[10px] font-bold text-[#020617]/40 uppercase tracking-widest">TITLE</label>
-                        <input 
-                          required
-                          value={newPost.title}
-                          onChange={e => setNewPost({...newPost, title: e.target.value})}
-                          className="w-full bg-[#FDFBF7] border border-[#0F6E56]/10 rounded-2xl p-5 text-[#020617] focus:border-arthneeti-green outline-none"
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <label className="text-[10px] font-bold text-[#020617]/40 uppercase tracking-widest">ABSTRACT</label>
-                        <textarea 
-                          required
-                          rows={2}
-                          value={newPost.abstract}
-                          onChange={e => setNewPost({...newPost, abstract: e.target.value})}
-                          className="w-full bg-[#FDFBF7] border border-[#0F6E56]/10 rounded-2xl p-5 text-[#020617] focus:border-arthneeti-green outline-none resize-none"
-                        />
-                      </div>
-                    </>
-                  )}
-
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-bold text-[#020617]/40 uppercase tracking-widest">{createMode === 'knowledge' ? 'CONTENT' : 'FULL CONTENT'}</label>
-                    <textarea 
-                      required
-                      rows={createMode === 'knowledge' ? 4 : 6}
-                      value={newPost.content}
-                      onChange={e => setNewPost({...newPost, content: e.target.value})}
-                      className="w-full bg-[#FDFBF7] border border-[#0F6E56]/10 rounded-2xl p-5 text-[#020617] focus:border-arthneeti-green outline-none resize-none"
+              <form onSubmit={handleCreateSubmit} className="space-y-6">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                   <div>
+                    <label className="text-[10px] font-black uppercase tracking-widest text-green-deep/40 mb-2 block">Category</label>
+                    <select 
+                      value={createData.category}
+                      onChange={e => setCreateData({...createData, category: e.target.value as any})}
+                      className="w-full bg-cream border-2 border-green-deep/5 rounded p-4 outline-none focus:border-crimson transition-all font-bold text-green-deep"
+                    >
+                      <option>Finance</option>
+                      <option>Economics</option>
+                      <option>Business</option>
+                      <option>Policy</option>
+                      <option>Other</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-black uppercase tracking-widest text-green-deep/40 mb-2 block">Your Name</label>
+                    <input 
+                      type="text"
+                      value={createData.authorName}
+                      onChange={e => setCreateData({...createData, authorName: e.target.value})}
+                      className="w-full bg-cream border-2 border-green-deep/5 rounded p-4 outline-none focus:border-crimson transition-all font-bold text-green-deep"
                     />
                   </div>
+                </div>
 
-                  <div className="grid grid-cols-2 gap-6">
-                    <div className="space-y-2">
-                      <label className="text-[10px] font-bold text-[#020617]/40 uppercase tracking-widest">{createMode === 'knowledge' ? 'CATEGORY / HASHTAG' : 'TAGS (COMMA SEP)'}</label>
+                <div>
+                  <label className="text-[10px] font-black uppercase tracking-widest text-green-deep/40 mb-2 block">Title</label>
+                  <input 
+                    required
+                    type="text"
+                    value={createData.title}
+                    onChange={e => setCreateData({...createData, title: e.target.value})}
+                    className="w-full bg-cream border-2 border-green-deep/5 rounded p-4 outline-none focus:border-crimson transition-all font-bold text-green-deep"
+                    placeholder="Expert analysis of..."
+                  />
+                </div>
+
+                {activeTab === 'research' && (
+                  <div>
+                    <label className="text-[10px] font-black uppercase tracking-widest text-green-deep/40 mb-2 block">Abstract / Summary</label>
+                    <textarea 
+                      required
+                      value={createData.abstract}
+                      onChange={e => setCreateData({...createData, abstract: e.target.value})}
+                      className="w-full bg-cream border-2 border-green-deep/5 rounded p-4 outline-none focus:border-crimson transition-all font-bold text-green-deep resize-none h-24"
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <label className="text-[10px] font-black uppercase tracking-widest text-green-deep/40 mb-2 block">Content</label>
+                  <div className="bg-cream rounded-xl border-2 border-green-deep/5 focus-within:border-crimson transition-all overflow-hidden font-sans">
+                    <ReactQuill 
+                      theme="snow"
+                      value={createData.content}
+                      onChange={val => setCreateData({...createData, content: val})}
+                      className="bg-cream min-h-[200px]"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <div>
+                    <label className="text-[10px] font-black uppercase tracking-widest text-green-deep/40 mb-2 block">Attached Image</label>
+                    <input 
+                      type="file"
+                      accept="image/*"
+                      onChange={e => setCreateData({...createData, image: e.target.files?.[0] || null})}
+                      className="w-full text-xs text-green-deep/40"
+                    />
+                  </div>
+                  {activeTab === 'research' && (
+                    <div>
+                      <label className="text-[10px] font-black uppercase tracking-widest text-green-deep/40 mb-2 block">Research PDF (Required)</label>
                       <input 
                         required
-                        value={newPost.category}
-                        onChange={e => setNewPost({...newPost, category: e.target.value})}
-                        className="w-full bg-[#FDFBF7] border border-[#0F6E56]/10 rounded-2xl p-5 text-[#020617] focus:border-arthneeti-green outline-none"
+                        type="file"
+                        accept=".pdf"
+                        onChange={e => setCreateData({...createData, pdf: e.target.files?.[0] || null})}
+                        className="w-full text-xs text-green-deep/40"
                       />
                     </div>
-                    <div className="space-y-2">
-                      <label className="text-[10px] font-bold text-[#020617]/40 uppercase tracking-widest">{createMode === 'knowledge' ? 'IMAGE URL' : 'PDF / DOCUMENT URL'}</label>
-                      <input 
-                        value={createMode === 'knowledge' ? newPost.imageUrl : newPost.fileUrl}
-                        onChange={e => setNewPost({...newPost, [createMode === 'knowledge' ? 'imageUrl' : 'fileUrl']: e.target.value})}
-                        className="w-full bg-[#FDFBF7] border border-[#0F6E56]/10 rounded-2xl p-5 text-[#020617] focus:border-arthneeti-green outline-none"
-                        placeholder="https://..."
-                      />
-                    </div>
-                  </div>
+                  )}
+                </div>
 
-                  <button 
-                    type="submit"
-                    className="w-full bg-arthneeti-green text-white py-6 rounded-2xl text-[10px] font-black uppercase tracking-[0.3em] hover:opacity-90 transition-all shadow-2xl"
-                  >
-                    POST TO COMMUNITY
-                  </button>
-                </form>
+                <button 
+                  type="submit"
+                  disabled={isUploading}
+                  className="w-full bg-crimson text-white py-5 rounded text-[10px] font-black uppercase tracking-widest hover:bg-royal transition-all shadow-xl disabled:opacity-30"
+                >
+                  {isUploading ? 'UPLOADING...' : 'SUBMIT CONTRIBUTION'}
+                </button>
+              </form>
             </motion.div>
-          </motion.div>
+          </div>
         )}
       </AnimatePresence>
     </motion.main>
   );
 }
-

@@ -1,149 +1,171 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // 0. Global Safety Net
+    // -------------------------------------------------------------------------
+    // HELPERS
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.email == 'karkiakshat208011@gmail.com';
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // --- Validation Blueprints ---
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'role', 'topics', 'joinedAt'])
+        && data.keys().size() == 6
+        && data.uid == request.auth.uid
+        && data.email == request.auth.token.email
+        && data.role == 'member'
+        && data.topics is list
+        && data.name is string && data.name.size() <= 100
+        && data.joinedAt == request.time;
+    }
+
+    function isValidPost(data) {
+      return data.keys().hasAll(['type', 'author', 'authorId', 'category', 'content', 'likes', 'commentCount', 'createdAt'])
+        && data.authorId == request.auth.uid
+        && data.type in ['discussion', 'research', 'question']
+        && data.category in ['Finance', 'Economics', 'Business', 'Policy', 'Other']
+        && data.likes is int && data.likes >= 0
+        && data.commentCount is int && data.commentCount >= 0
+        && data.content is string && data.content.size() <= 1000000
+        && data.createdAt == request.time
+        // Optional fields
+        && (!data.keys().contains('title') || (data.title is string && data.title.size() <= 200))
+        && (!data.keys().contains('abstract') || (data.abstract is string && data.abstract.size() <= 5000))
+        && (!data.keys().contains('imageUrl') || (data.imageUrl is string && data.imageUrl.size() <= 1000))
+        && (!data.keys().contains('pdfUrl') || (data.pdfUrl is string && data.pdfUrl.size() <= 1000));
+    }
+
+    function isValidComment(data) {
+      return data.keys().hasAll(['authorId', 'authorName', 'text', 'likes', 'createdAt'])
+        && data.authorId == request.auth.uid
+        && data.text is string && data.text.size() <= 50000
+        && data.likes is int && data.likes >= 0
+        && data.createdAt == request.time;
+    }
+
+    function isValidManuscript(data) {
+      return data.keys().hasAll(['name', 'institution', 'email', 'content', 'pdfUrl', 'status', 'submittedAt'])
+        && data.name is string && data.name.size() <= 100
+        && data.institution is string && data.institution.size() <= 200
+        && data.email is string && data.email.size() <= 100
+        && data.content is string && data.content.size() <= 1000000
+        && data.pdfUrl is string && data.pdfUrl.size() <= 1000
+        && data.status == 'pending'
+        && data.submittedAt == request.time;
+    }
+
+    function isValidEvent(data) {
+      return data.keys().hasAll(['title', 'dateTime', 'location', 'description', 'category', 'createdAt'])
+        && data.title is string && data.title.size() <= 200
+        && data.location is string && data.location.size() <= 500
+        && data.description is string && data.description.size() <= 2000
+        && data.category is string
+        && data.createdAt == request.time;
+    }
+
+    // -------------------------------------------------------------------------
+    // RULES
+    // -------------------------------------------------------------------------
+
+    // Global Deny
     match /{document=**} {
       allow read, write: if false;
     }
 
-    // Phase 3: Primitive Definitions
-    function isSignedIn() { return request.auth != null; }
-    function isVerified() { return isSignedIn() && request.auth.token.email_verified == true; }
-    function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
-    function isAdmin() { 
-      return isSignedIn() && (
-        request.auth.token.email == 'karkiakshat208011@gmail.com' ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      ); 
-    }
-    function isValidId(id) { return id is string && id.size() <= 128; }
-    function incoming() { return request.resource.data; }
-    function existing() { return resource.data; }
-
-    // Phase 2: Validation Blueprints
-    function isValidUser(data) {
-      return data.keys().hasAll(['name', 'institution', 'email', 'createdAt']) &&
-             data.name is string && data.name.size() <= 100 &&
-             data.institution is string && data.institution.size() <= 200 &&
-             data.email is string && data.email.size() <= 100 &&
-             (!('role' in data) || data.role in ['Student', 'Educator', 'Researcher']) &&
-             (!('topics' in data) || data.topics is list) &&
-             (!('knowledge' in data) || (data.knowledge is string && data.knowledge.size() <= 2000)) &&
-             data.createdAt == request.time;
-    }
-
-    function isValidPost(data) {
-      return data.keys().hasAll(['authorId', 'authorName', 'type', 'createdAt', 'likes']) &&
-             (data.authorId == request.auth.uid || isAdmin()) &&
-             data.createdAt == request.time &&
-             data.likes is int &&
-             data.type in ['knowledge', 'research'] &&
-             (!('title' in data) || (data.title is string && data.title.size() <= 500)) &&
-             (!('content' in data) || (data.content is string && data.content.size() <= 30000)) &&
-             (!('abstract' in data) || (data.abstract is string && data.abstract.size() <= 5000)) &&
-             (!('category' in data) || (data.category is string)) &&
-             (!('tags' in data) || (data.tags is list)) &&
-             (!('comments' in data) || (data.comments is int)) &&
-             (!('imageUrl' in data) || (data.imageUrl is string)) &&
-             (!('fileUrl' in data) || (data.fileUrl is string));
-    }
-
-    function isValidComment(data) {
-      return data.keys().hasAll(['targetId', 'content', 'authorId', 'authorName', 'createdAt']) &&
-             data.content is string && data.content.size() <= 2000 &&
-             (data.authorId == request.auth.uid || isAdmin()) &&
-             data.createdAt == request.time;
-    }
-
-    function isValidPublication(data) {
-      return data.keys().hasAll(['title', 'authorName', 'email', 'institution', 'subject', 'status', 'createdAt']) &&
-             data.title is string && data.title.size() <= 500 &&
-             (!('knowledge' in data) || (data.knowledge is string && data.knowledge.size() <= 2000)) &&
-             data.status == 'pending' &&
-             data.createdAt == request.time;
-    }
-
-    function isValidEvent(data) {
-      return data.keys().hasAll(['title', 'type', 'date', 'time', 'school', 'city', 'image', 'createdAt', 'authorId']) &&
-             data.title is string && data.title.size() <= 200 &&
-             data.type is string &&
-             data.date is timestamp &&
-             data.authorId == request.auth.uid &&
-             data.createdAt == request.time;
-    }
-
-    function isValidManuscript(data) {
-      return data.keys().hasAll(['name', 'institution', 'email', 'content', 'pdfUrl', 'status', 'submittedAt']) &&
-             data.email is string &&
-             data.status == 'pending' &&
-             data.submittedAt == request.time;
-    }
-
-    function isValidRigorContent(data) {
-      return data.keys().hasAll(['text', 'order', 'createdAt']) &&
-             data.text is string &&
-             data.order is int;
-    }
-
-    // 1. Users
+    // User Profiles
     match /users/{userId} {
-      allow get: if isSignedIn();
-      allow list: if isSignedIn();
-      allow create: if isOwner(userId) && isValidUser(incoming());
-      allow update: if isOwner(userId) && 
-                    incoming().email == existing().email &&
-                    incoming().createdAt == existing().createdAt &&
-                    incoming().diff(existing()).affectedKeys().hasOnly(['name', 'institution', 'knowledge', 'role', 'topics']);
+      allow read: if isSignedIn();
+      allow create: if isOwner(userId) && isValidUser(incoming()) && isValidId(userId);
+      allow update: if isOwner(userId) 
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'topics', 'joinedAt'])
+        && (incoming().joinedAt == existing().joinedAt) // Prevent changing join date
+        && incoming().name is string && incoming().name.size() <= 100
+        && incoming().topics is list;
     }
 
-    // 2. Posts
+    // Posts
     match /posts/{postId} {
       allow read: if true;
-      allow create: if isSignedIn() && isValidPost(incoming());
-      allow update: if isSignedIn() && (
-        // Author update
-        (isOwner(existing().authorId) && 
-         incoming().authorId == existing().authorId &&
-         incoming().createdAt == existing().createdAt &&
-         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'category', 'abstract', 'type', 'imageUrl', 'fileUrl', 'tags'])) ||
-        // Simple Like or Comment count increment
-        (incoming().diff(existing()).affectedKeys().hasOnly(['likes']) && incoming().likes == existing().likes + 1) ||
-        (incoming().diff(existing()).affectedKeys().hasOnly(['comments']) && incoming().comments == existing().comments + 1)
-      );
-      allow delete: if isAdmin() || (isSignedIn() && isOwner(existing().authorId));
+      allow create: if (isVerified() && isValidPost(incoming())) || (isSignedIn() && incoming().seeded == true) || (isAdmin() && isValidPost(incoming())); 
+      allow update: if (isSignedIn() && (
+        // Like Action
+        (incoming().diff(existing()).affectedKeys().hasOnly(['likes']) && (incoming().likes == existing().likes + 1 || incoming().likes == existing().likes - 1)) ||
+        // Comment Count Update
+        (incoming().diff(existing()).affectedKeys().hasOnly(['commentCount']))
+      )) || isAdmin();
+      allow delete: if isAdmin();
+
+      // Comments Subcollection
+      match /comments/{commentId} {
+        allow read: if true;
+        allow create: if isVerified() && isValidComment(incoming());
+        allow update: if (isSignedIn() && incoming().diff(existing()).affectedKeys().hasOnly(['likes'])) || isAdmin();
+        allow delete: if isAdmin();
+      }
+
+      // Likes tracking
+      match /likes/{userId} {
+        allow read: if true;
+        allow write: if isOwner(userId) && isValidId(userId);
+      }
     }
 
-    // 3. Comments
-    match /comments/{commentId} {
+    // Events
+    match /events/{eventId} {
       allow read: if true;
-      allow create: if isSignedIn() && isValidComment(incoming());
-      allow delete: if isAdmin() || (isSignedIn() && isOwner(existing().authorId));
+      allow write: if isAdmin();
     }
 
-    // 4. Publications
+    // Publications
     match /publications/{pubId} {
       allow read: if true;
       allow write: if isAdmin();
     }
 
-    // 5. Events
-    match /events/{eventId} {
-      allow read: if true;
-      allow create: if isSignedIn() && isValidEvent(incoming());
-      allow delete: if isAdmin() || (isSignedIn() && isOwner(existing().authorId));
-    }
-
-    // 6. Manuscripts
-    match /manuscripts/{mId} {
+    // Manuscripts (Submissions)
+    match /manuscripts/{manId} {
       allow read: if isAdmin();
-      allow create: if true; // Public submission allowed
+      allow create: if isValidManuscript(incoming());
+      allow update, delete: if isAdmin();
     }
 
-    // 7. Rigor Content
-    match /rigor_content/{rId} {
+    // Rigor Content
+    match /rigor_content/{rigorId} {
       allow read: if true;
-      allow create: if isSignedIn() && isValidRigorContent(incoming());
-      allow delete, update: if isAdmin();
+      allow write: if isAdmin();
     }
+
+    // Meta
+    match /meta/{docId} {
+      allow read: if true;
+      allow write: if isAdmin() || (isSignedIn() && docId == 'seeded'); 
+    }
+
   }
 }

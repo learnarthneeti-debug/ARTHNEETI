@@ -1,17 +1,15 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { User, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
-import { auth, db, googleProvider } from '../lib/firebase';
+import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../lib/firebase';
 
 interface UserProfile {
   uid: string;
   name: string;
-  institution: string;
-  role?: string;
   email: string;
-  knowledge?: string;
-  topics?: string[];
-  createdAt: any;
+  role: "member" | "admin";
+  topics: string[];
+  joinedAt: any;
 }
 
 interface AuthContextType {
@@ -23,7 +21,7 @@ interface AuthContextType {
   signIn: () => Promise<void>;
   logout: () => Promise<void>;
   handleJoinAction: () => Promise<void>;
-  updateProfile: (data: { name: string; institution: string; knowledge: string; role?: string; topics?: string[] }) => Promise<void>;
+  updateProfile: (data: { name: string; topics: string[]; email?: string }) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -39,11 +37,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(user);
       if (user) {
         const docRef = doc(db, 'users', user.uid);
-        const docSnap = await getDoc(docRef);
-        if (docSnap.exists()) {
-          setProfile(docSnap.data() as UserProfile);
-        } else {
-          setProfile(null);
+        try {
+          const docSnap = await getDoc(docRef);
+          if (docSnap.exists()) {
+            setProfile(docSnap.data() as UserProfile);
+          } else {
+            setProfile(null);
+          }
+        } catch (error) {
+          handleFirestoreError(error, OperationType.GET, `users/${user.uid}`);
         }
       } else {
         setProfile(null);
@@ -69,19 +71,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const updateProfile = async (data: { name: string; institution: string; knowledge: string; role?: string; topics?: string[] }) => {
+  const updateProfile = async (data: { name: string; topics: string[]; email?: string }) => {
     if (!user) return;
-    const profileData = {
-      name: data.name,
-      institution: data.institution,
-      role: data.role || 'Student',
-      knowledge: data.knowledge,
-      topics: data.topics || [],
-      email: user.email || '',
-      createdAt: serverTimestamp(),
-    };
-    await setDoc(doc(db, 'users', user.uid), profileData);
-    setProfile(profileData as any);
+    const path = `users/${user.uid}`;
+    try {
+      const docRef = doc(db, 'users', user.uid);
+      const docSnap = await getDoc(docRef);
+      const existingProfile = docSnap.exists() ? docSnap.data() as UserProfile : null;
+
+      const profileData: UserProfile = {
+        uid: user.uid,
+        name: data.name,
+        email: data.email || user.email || '',
+        topics: data.topics,
+        role: existingProfile?.role || 'member',
+        joinedAt: existingProfile?.joinedAt || serverTimestamp()
+      };
+      
+      await setDoc(docRef, profileData, { merge: true });
+      setProfile(profileData);
+      setShowOnboarding(false);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, path);
+    }
   };
 
   return (

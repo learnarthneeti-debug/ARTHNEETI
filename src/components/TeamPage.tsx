@@ -1,85 +1,88 @@
 import { motion } from 'motion/react';
 
-const team = [
-  { 
-    name: 'Akshat Karki', 
-    initials: 'AK', 
-    role: 'President', 
-    bio: 'Visionary leader dedicated to democratizing financial intelligence across Nepal. Akshat spearheads the strategic direction of Arthneeti.',
-    email: 'akshat@arthneeti.org'
-  },
-  { 
-    name: 'Manash Koirala', 
-    initials: 'MK', 
-    role: 'Vice President', 
-    bio: 'Strategic mind focused on building sustainable economic frameworks for the youth. Manash oversees community development and partnerships.',
-    email: 'manash@arthneeti.org'
-  },
-  { 
-    name: 'Pranjal Khatiwada', 
-    initials: 'PK', 
-    role: 'Secretary', 
-    bio: 'Operational expert ensuring the smooth execution of our nationwide mission. Pranjal manages the organizational backbone of the collective.',
-    email: 'pranjal@arthneeti.org'
-  },
-  { 
-    name: 'Ujjwal Dhungana', 
-    initials: 'UD', 
-    role: 'Head of Research', 
-    bio: 'Leading the discovery of deep economic insights and policy transformation. Ujjwal ensures our content is data-driven and authoritative.',
-    email: 'ujjwal@arthneeti.org'
-  },
-];
+export default function BoardPage() {
+  const members = [
+    {
+      name: 'Akshat Karki',
+      role: 'President',
+      email: 'akshatkarkiforwork.and.business@gmail.com',
+      bio: "Leading Arthneeti's vision to build Nepal's most impactful youth financial education movement. Focused on school partnerships, club strategy, and driving the mission forward."
+    },
+    {
+      name: 'Manash Koirala',
+      role: 'Vice President',
+      email: 'manashkoirala19@gmail.com',
+      bio: "Supporting club operations and co-leading educational strategy. Passionate about making stock market knowledge accessible to every Nepali high schooler."
+    },
+    {
+      name: 'Ujjwal Dhungana',
+      role: 'Head of Research & Communication',
+      email: 'dhunganaujjwal94@gmail.com',
+      bio: "Driving Arthneeti's research agenda and external communications. Builds the intellectual content that makes our sessions substantive and credible."
+    },
+    {
+      name: 'Pranjal Khatiwada',
+      role: 'Secretary',
+      email: 'pranjalkhatiwada17@gmail.com',
+      bio: "Managing club coordination, records, and logistics. Ensures Arthneeti runs smoothly across all schools and sessions."
+    }
+  ];
 
-export default function TeamPage() {
   return (
     <motion.main 
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="max-w-7xl mx-auto px-4 md:px-12 py-24"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      className="py-32 px-6"
     >
-      <header className="text-center mb-24">
-        <span className="text-[10px] font-bold text-arthneeti-green mb-4 block uppercase tracking-[0.4em]">BOARD OF DIRECTORS</span>
-        <h1 className="font-newsreader text-6xl text-[#020617] italic mb-6 tracking-tight">The People Behind the Movement</h1>
-        <p className="text-lg text-[#020617]/60 max-w-2xl mx-auto leading-relaxed">
-          Arthneeti is led by a dedicated board of student leaders and researchers committed to fostering financial sovereignty in Nepal.
-        </p>
-      </header>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-12">
-        {team.map((member, i) => (
-          <motion.div 
-            key={member.name}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: i * 0.1 }}
-            className="flex flex-col items-center text-center group bg-white p-10 rounded-[40px] shadow-sm border border-[#0F6E56]/5 hover:shadow-xl transition-all duration-500"
-          >
-            <div className="w-32 h-32 bg-arthneeti-green flex items-center justify-center rounded-full mb-8 shadow-lg group-hover:scale-105 transition-all duration-500">
-              <span className="font-newsreader text-4xl text-white italic font-bold">{member.initials}</span>
-            </div>
-            <h4 className="font-newsreader text-2xl text-[#020617] italic mb-2 tracking-tight">{member.name}</h4>
-            <p className="text-[10px] font-bold text-amber-500 uppercase tracking-[0.2em] mb-6">{member.role}</p>
-            <p className="text-sm text-[#020617]/70 leading-relaxed min-h-[80px]">
-              {member.bio}
-            </p>
-            <div className="flex gap-6 mt-8">
-              <a href={`mailto:${member.email}`} className="material-symbols-outlined text-lg text-[#020617]/20 hover:text-arthneeti-green transition-colors">mail</a>
-              <span className="material-symbols-outlined text-lg text-[#020617]/20 hover:text-arthneeti-green cursor-pointer transition-colors">link</span>
-            </div>
-          </motion.div>
-        ))}
-      </div>
-
-      <section className="mt-32 bg-arthneeti-green text-white p-16 md:p-24 rounded-[60px] text-center relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-64 h-64 bg-white/5 rounded-full blur-[80px] -mr-32 -mt-32" />
-        <div className="relative z-10">
-          <h2 className="font-newsreader text-4xl italic mb-8">Join the movement for financial intelligence.</h2>
-          <button className="bg-white text-arthneeti-green px-12 py-5 rounded-2xl text-[10px] font-black uppercase tracking-[0.3em] hover:bg-cream transition-all shadow-xl">
-            CONTACT THE BOARD
-          </button>
+      <div className="max-w-7xl mx-auto">
+        <div className="text-center mb-24">
+          <span className="text-[10px] font-black text-crimson mb-4 block uppercase tracking-[0.4em]">LEADERSHIP</span>
+          <h1 className="text-6xl md:text-8xl text-green-deep italic mb-8 font-display">Executive Board</h1>
+          <p className="text-green-deep/60 max-w-xl mx-auto italic font-sans">
+            The founding team driving the movement for financial intelligence in Nepal.
+          </p>
         </div>
-      </section>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8 mb-32">
+          {members.map((member, i) => (
+            <motion.div
+              key={member.name}
+              initial={{ opacity: 0, y: 20 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+              transition={{ delay: i * 0.1 }}
+              className="bg-green-deep p-10 rounded-xl relative border-t-8 border-crimson shadow-2xl flex flex-col items-center text-center group hover:-translate-y-2 transition-all duration-500"
+            >
+              <div className="w-24 h-24 rounded-full border-4 border-white/10 flex items-center justify-center text-white font-display italic text-4xl mb-8 group-hover:border-crimson group-hover:text-crimson transition-all duration-500">
+                {member.name.split(' ').map(n => n[0]).join('')}
+              </div>
+              <h3 className="text-2xl text-white font-display italic mb-2">{member.name}</h3>
+              <p className="text-[10px] font-black uppercase tracking-widest text-crimson mb-6">{member.role}</p>
+              <p className="text-white/60 text-xs italic font-sans leading-relaxed mb-6">
+                {member.bio}
+              </p>
+              <a 
+                href={`mailto:${member.email}`}
+                className="text-[10px] font-black uppercase tracking-widest text-white/40 hover:text-crimson transition-colors"
+              >
+                Get In Touch
+              </a>
+            </motion.div>
+          ))}
+        </div>
+
+        <section className="bg-cream p-12 md:p-24 rounded-3xl text-center border border-green-deep/5">
+          <h2 className="text-4xl text-green-deep mb-8 italic">Contact the Club</h2>
+          <p className="text-green-deep/60 mb-12 font-sans italic">Have specific questions about school partnerships or partnerships?</p>
+          <a 
+            href="mailto:learnarthneeti@gmail.com"
+            className="inline-flex items-center gap-4 bg-green-deep text-white px-12 py-5 rounded text-xs font-black uppercase tracking-widest hover:bg-crimson transition-all shadow-xl"
+          >
+            <span className="material-symbols-outlined text-crimson">mail</span>
+            learnarthneeti@gmail.com
+          </a>
+        </section>
+      </div>
     </motion.main>
   );
 }

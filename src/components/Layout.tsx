@@ -5,96 +5,125 @@ import { useAuth } from '../contexts/AuthContext';
 
 export function Navigation() {
   const location = useLocation();
-  const { user, profile, loading, signIn, logout, updateProfile, showOnboarding, setShowOnboarding, handleJoinAction } = useAuth();
-  const [regForm, setRegForm] = useState({ name: '', institution: '', knowledge: '', role: 'Student' });
+  const { user, profile, loading, logout, updateProfile, showOnboarding, setShowOnboarding, handleJoinAction } = useAuth();
+  
+  // Local state for profile setup modal if needed
+  const [setupForm, setSetupForm] = useState({ name: '', email: '', interests: [] as string[] });
+  const interestOptions = ['Finance', 'Economics', 'Business', 'Policy', 'Corporate Law', 'Entrepreneurship', 'Other'];
 
   const navLinks = [
-    { name: 'Discover', path: '/explore' },
+    { name: 'Home', path: '/' },
+    { name: 'About Us', path: '/about-us' },
     { name: 'Community', path: '/community' },
-    { name: 'Archive', path: '/publications' },
     { name: 'Events', path: '/events' },
-    { name: 'The Team', path: '/team' },
-    { name: 'Mission', path: '/mission' },
+    { name: 'Board', path: '/board' },
   ];
 
-  const [onboardingStep, setOnboardingStep] = useState(1);
-  const topics = ['#NEPSE', '#IPO', '#Budgeting', '#Macroeconomics', '#MonetaryPolicy', '#FinTech'];
-  const [selectedTopics, setSelectedTopics] = useState<string[]>([]);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [showProfileDropdown, setShowProfileDropdown] = useState(false);
 
   useEffect(() => {
-    if (showOnboarding) {
-      setOnboardingStep(1);
+    if (profile) {
+      setSetupForm({ name: profile.name, email: profile.email || user?.email || '', interests: profile.topics || [] });
+    } else if (user) {
+      setSetupForm({ name: user.displayName || '', email: user.email || '', interests: [] });
     }
-  }, [showOnboarding]);
-
-  const handleRegister = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (onboardingStep === 1) {
-      setOnboardingStep(2);
-    } else {
-      await updateProfile({ ...regForm, topics: selectedTopics });
-      setShowOnboarding(false);
-      // Wait for profile update before redirecting or closing
-    }
-  };
-
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  }, [profile, user]);
 
   return (
-    <nav className="bg-[#FDFBF7]/80 backdrop-blur-xl sticky top-4 z-50 border border-[#0F6E56]/10 mx-4 md:mx-12 mt-4 rounded-2xl shadow-sm">
-      <div className="max-w-7xl mx-auto flex justify-between items-center px-4 md:px-8 w-full h-16">
-        <div className="flex items-center gap-4 lg:hidden">
-          <button 
-            onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-            className="text-[#020617] hover:text-arthneeti-green transition-colors"
-          >
-            <span className="material-symbols-outlined">{isMobileMenuOpen ? 'close' : 'menu'}</span>
-          </button>
-        </div>
-
-        <Link to="/" className="flex items-center gap-1 group">
-          <span className="text-2xl font-bold font-newsreader text-[#020617] italic tracking-tight group-hover:text-arthneeti-green transition-colors">Arthneeti</span>
+    <nav className="bg-green-deep sticky top-0 z-50 border-b border-white/10">
+      <div className="max-w-7xl mx-auto flex justify-between items-center px-4 md:px-8 w-full h-20">
+        <Link to="/" className="flex flex-col items-start leading-none group">
+          <span className="text-xl md:text-2xl font-black text-white tracking-widest group-hover:text-crimson transition-colors">ARTHNEETI</span>
+          <span className="text-[10px] md:text-sm font-medium text-crimson ml-0.5">अर्थनीति</span>
         </Link>
         
-        <div className="hidden lg:flex items-center gap-8">
+        <div className="hidden lg:flex items-center gap-10">
           {navLinks.map((link) => (
             <Link
               key={link.name}
               to={link.path}
-              className={`transition-all text-[10px] font-black uppercase tracking-widest ${
+              className={`transition-all text-xs font-bold uppercase tracking-widest ${
                 location.pathname === link.path 
-                  ? 'text-arthneeti-green' 
-                  : 'text-[#020617]/40 hover:text-arthneeti-green'
+                  ? 'text-crimson' 
+                  : 'text-white/60 hover:text-white'
               }`}
             >
               {link.name}
             </Link>
           ))}
-        </div>
-
-        <div className="flex items-center gap-4">
+          
           {user ? (
-            <div className="flex items-center gap-4">
-              <Link to="/profile" className="text-right hidden sm:block hover:opacity-80 transition-opacity">
-                <p className="text-[10px] font-black text-[#020617] uppercase tracking-widest">{profile?.name || user.displayName}</p>
-                <p className="text-[9px] text-[#020617]/40 uppercase tracking-widest font-bold">{profile?.institution || 'Member'}</p>
-              </Link>
+            <div className="relative">
               <button 
-                onClick={logout}
-                className="px-4 py-2 border border-[#020617]/10 text-[#020617]/40 text-[10px] font-black uppercase tracking-widest rounded-xl hover:text-arthneeti-green hover:border-arthneeti-green transition-all"
+                onClick={() => setShowProfileDropdown(!showProfileDropdown)}
+                className="w-10 h-10 rounded-full bg-crimson flex items-center justify-center text-white font-black text-sm uppercase cursor-pointer hover:bg-crimson/80 transition-colors shadow-lg shadow-crimson/20"
               >
-                Logout
+                {profile?.name?.[0] || user.displayName?.[0] || 'U'}
               </button>
+              
+              <AnimatePresence>
+                {showProfileDropdown && (
+                  <>
+                    <div 
+                      className="fixed inset-0 z-40" 
+                      onClick={() => setShowProfileDropdown(false)}
+                    />
+                    <motion.div
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: 10 }}
+                      className="absolute right-0 mt-4 w-64 bg-white rounded-xl shadow-2xl border border-navy/10 z-50 overflow-hidden"
+                    >
+                      <div className="p-6 bg-royal text-white">
+                        <p className="text-xs font-black uppercase tracking-widest text-white mb-1">{profile?.name || user.displayName}</p>
+                        <p className="text-[10px] text-white/60 uppercase tracking-widest font-medium">
+                          {profile?.topics?.join(' | ') || 'Member'}
+                        </p>
+                      </div>
+                      <div className="p-2">
+                        <Link 
+                          to="/profile" 
+                          onClick={() => setShowProfileDropdown(false)}
+                          className="flex items-center gap-3 px-4 py-3 text-xs font-bold text-green-deep hover:bg-cream rounded-lg transition-colors"
+                        >
+                          <span className="material-symbols-outlined text-lg">person</span>
+                          My Profile
+                        </Link>
+                        <button 
+                          onClick={() => {
+                            logout();
+                            setShowProfileDropdown(false);
+                          }}
+                          className="w-full flex items-center gap-3 px-4 py-3 text-xs font-bold text-red-500 hover:bg-red-50 rounded-lg transition-colors"
+                        >
+                          <span className="material-symbols-outlined text-lg">logout</span>
+                          Sign Out
+                        </button>
+                      </div>
+                    </motion.div>
+                  </>
+                )}
+              </AnimatePresence>
             </div>
           ) : (
             <button 
               onClick={handleJoinAction}
-              className="px-6 py-3 bg-arthneeti-green text-white text-[10px] font-black uppercase tracking-[0.2em] rounded-xl hover:bg-[#064e3b] transition-all shadow-lg"
+              className="px-8 py-3 bg-crimson text-white text-xs font-black uppercase tracking-widest rounded transition-all hover:bg-white hover:text-crimson shadow-lg"
             >
               Join
             </button>
           )}
         </div>
+
+        <button 
+          onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+          className="lg:hidden text-white p-2"
+        >
+          <span className="material-symbols-outlined text-3xl">
+            {isMobileMenuOpen ? 'close' : 'menu'}
+          </span>
+        </button>
       </div>
 
       {/* Mobile Menu */}
@@ -104,163 +133,135 @@ export function Navigation() {
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: 'auto', opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
-            className="lg:hidden border-t border-[#0F6E56]/10 overflow-hidden"
+            className="lg:hidden border-t border-white/10 bg-green-deep overflow-hidden"
           >
-            <div className="flex flex-col p-6 gap-6">
+            <div className="flex flex-col p-8 gap-8">
               {navLinks.map((link) => (
                 <Link
                   key={link.name}
                   to={link.path}
                   onClick={() => setIsMobileMenuOpen(false)}
-                  className={`transition-all text-[10px] font-black uppercase tracking-widest ${
+                  className={`text-sm font-bold uppercase tracking-widest ${
                     location.pathname === link.path 
-                      ? 'text-arthneeti-green' 
-                      : 'text-[#020617]/40 hover:text-arthneeti-green'
+                      ? 'text-crimson' 
+                      : 'text-white/60 hover:text-white'
                   }`}
                 >
                   {link.name}
                 </Link>
               ))}
-              {user && (
-                <Link 
-                  to="/profile" 
-                  onClick={() => setIsMobileMenuOpen(false)}
-                  className="flex flex-col border-t border-[#020617]/5 pt-6"
+              
+              {!user ? (
+                <button 
+                  onClick={() => {
+                    handleJoinAction();
+                    setIsMobileMenuOpen(false);
+                  }}
+                  className="w-full py-4 bg-crimson text-white text-xs font-black uppercase tracking-widest rounded shadow-xl"
                 >
-                  <p className="text-[10px] font-black text-[#020617] uppercase tracking-widest">My Profile</p>
-                  <p className="text-[9px] text-[#020617]/40 uppercase tracking-widest font-bold">{profile?.name || user.displayName}</p>
-                </Link>
+                  Join
+                </button>
+              ) : (
+                <div className="flex flex-col gap-6 pt-6 border-t border-white/10">
+                   <Link 
+                    to="/profile" 
+                    onClick={() => setIsMobileMenuOpen(false)}
+                    className="text-white/60 text-sm font-bold uppercase tracking-widest"
+                  >
+                    My Profile
+                  </Link>
+                  <button 
+                    onClick={() => {
+                      logout();
+                      setIsMobileMenuOpen(false);
+                    }}
+                    className="text-red-400 text-left text-sm font-bold uppercase tracking-widest"
+                  >
+                    Sign Out
+                  </button>
+                </div>
               )}
             </div>
           </motion.div>
         )}
       </AnimatePresence>
 
+      {/* Profile Setup Modal (Step 2) */}
       <AnimatePresence>
-        {showOnboarding && !loading && (
-          <motion.div 
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[100] bg-[#020617]/60 backdrop-blur-md flex items-center justify-center p-4"
-          >
+        {showOnboarding && (
+          <div className="fixed inset-0 z-[100] bg-green-deep/80 backdrop-blur-md flex items-center justify-center p-4">
             <motion.div 
-              initial={{ scale: 0.95, y: 20 }}
-              animate={{ scale: 1, y: 0 }}
-              className="bg-white border border-[#0F6E56]/10 p-8 md:p-12 rounded-[32px] md:rounded-[48px] max-w-xl w-full shadow-2xl relative overflow-y-auto max-h-[90vh]"
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              className="bg-white p-8 md:p-12 rounded-2xl max-w-xl w-full shadow-2xl relative"
             >
-              <button 
-                onClick={() => setShowOnboarding(false)}
-                className="absolute top-6 right-6 text-[#020617]/20 hover:text-[#020617] transition-colors"
-              >
-                <span className="material-symbols-outlined">close</span>
-              </button>
-              <div className="absolute top-0 left-0 w-full h-2 bg-arthneeti-green" />
+              <h2 className="font-display text-4xl text-green-deep italic mb-4">Complete Your Profile</h2>
+              <p className="text-text-muted mb-8 text-sm">Tell us a bit more about yourself to join the community.</p>
               
-              {onboardingStep === 1 ? (
-                <>
-                  <h3 className="font-newsreader text-4xl text-[#020617] italic mb-2 tracking-tight">Begin Your Journey</h3>
-                  <p className="text-sm text-[#020617]/60 mb-10 italic">Join the movement for financial intelligence in Nepal.</p>
-                  
-                  <form onSubmit={handleRegister} className="space-y-6">
-                    <div className="grid grid-cols-2 gap-6">
-                      <div className="space-y-2">
-                        <label className="text-[10px] font-bold text-[#020617]/40 uppercase tracking-widest ml-1">Full Name</label>
-                        <input 
-                          required
-                          type="text" 
-                          value={regForm.name}
-                          onChange={e => setRegForm({...regForm, name: e.target.value})}
-                          className="w-full bg-[#FDFBF7] border border-[#0F6E56]/10 rounded-2xl p-5 text-[#020617] focus:border-arthneeti-green outline-none transition-colors"
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <label className="text-[10px] font-bold text-[#020617]/40 uppercase tracking-widest ml-1">Your Role</label>
-                        <select 
-                          value={regForm.role}
-                          onChange={e => setRegForm({...regForm, role: e.target.value})}
-                          className="w-full bg-[#FDFBF7] border border-[#0F6E56]/10 rounded-2xl p-5 text-[#020617] focus:border-arthneeti-green outline-none transition-colors"
-                        >
-                          <option value="Student">Student</option>
-                          <option value="Educator">Educator</option>
-                          <option value="Researcher">Researcher</option>
-                        </select>
-                      </div>
-                    </div>
-                    <div className="space-y-2">
-                      <label className="text-[10px] font-bold text-[#020617]/40 uppercase tracking-widest ml-1">Institution / School</label>
-                      <input 
-                        required
-                        type="text" 
-                        value={regForm.institution}
-                        onChange={e => setRegForm({...regForm, institution: e.target.value})}
-                        className="w-full bg-[#FDFBF7] border border-[#0F6E56]/10 rounded-2xl p-5 text-[#020617] focus:border-arthneeti-green outline-none transition-colors"
-                        placeholder="Ex: Pokhara University"
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <label className="text-[10px] font-bold text-[#020617]/40 uppercase tracking-widest ml-1">Knowledge / Expertise</label>
-                      <textarea 
-                        required
-                        rows={3}
-                        value={regForm.knowledge}
-                        onChange={e => setRegForm({...regForm, knowledge: e.target.value})}
-                        className="w-full bg-[#FDFBF7] border border-[#0F6E56]/10 rounded-2xl p-5 text-[#020617] focus:border-arthneeti-green outline-none transition-colors resize-none"
-                        placeholder="What are you passionate about in economics?"
-                      />
-                    </div>
-                    <div className="flex items-start gap-4 mb-4">
-                      <input type="checkbox" required className="mt-1 accent-arthneeti-green" />
-                      <p className="text-xs text-[#020617]/60 italic leading-relaxed">
-                        I agree to the Arthneeti Community Guidelines and pledge to contribute with integrity and truth (Satya).
-                      </p>
-                    </div>
-                    <button 
-                      type="submit"
-                      className="w-full bg-[#020617] text-white py-5 rounded-2xl text-[10px] font-black uppercase tracking-[0.3em] hover:bg-arthneeti-green transition-all"
-                    >
-                      CONTINUE TO ONBOARDING
-                    </button>
-                  </form>
-                </>
-              ) : (
-                <>
-                  <h3 className="font-newsreader text-4xl text-[#020617] italic mb-2 tracking-tight">Follow Your Interests</h3>
-                  <p className="text-sm text-[#020617]/60 mb-10 italic">Select at least 3 topics to personalize your feed.</p>
-                  
-                  <div className="flex flex-wrap gap-3 mb-12">
-                    {topics.map(topic => (
+              <div className="space-y-6">
+                <div>
+                  <label className="text-[10px] font-black uppercase tracking-widest text-green-deep/40 mb-2 block">Full Name</label>
+                  <input 
+                    type="text"
+                    placeholder="Enter your full name"
+                    value={setupForm.name}
+                    onChange={e => setSetupForm({...setupForm, name: e.target.value})}
+                    className="w-full bg-cream border-2 border-green-deep/5 rounded p-4 outline-none focus:border-crimson transition-all font-bold text-green-deep"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[10px] font-black uppercase tracking-widest text-green-deep/40 mb-2 block">Email Address</label>
+                  <input 
+                    type="email"
+                    placeholder="Enter your email"
+                    value={setupForm.email}
+                    readOnly
+                    className="w-full bg-cream border-2 border-green-deep/5 rounded p-4 outline-none focus:border-crimson transition-all font-bold text-green-deep opacity-60 cursor-not-allowed"
+                  />
+                  <p className="text-[8px] text-green-deep/40 mt-1 uppercase tracking-widest">Verified via Google</p>
+                </div>
+                
+                <div>
+                  <label className="text-[10px] font-black uppercase tracking-widest text-green-deep/40 mb-4 block">Fields of Interest</label>
+                  <div className="flex flex-wrap gap-3">
+                    {interestOptions.map(option => (
                       <button
-                        key={topic}
+                        key={option}
                         onClick={() => {
-                          if (selectedTopics.includes(topic)) {
-                            setSelectedTopics(selectedTopics.filter(t => t !== topic));
-                          } else {
-                            setSelectedTopics([...selectedTopics, topic]);
-                          }
+                          const newInterests = setupForm.interests.includes(option)
+                            ? setupForm.interests.filter(i => i !== option)
+                            : [...setupForm.interests, option];
+                          setSetupForm({...setupForm, interests: newInterests});
                         }}
-                        className={`px-6 py-3 rounded-xl text-[10px] font-bold uppercase tracking-widest border transition-all ${
-                          selectedTopics.includes(topic) 
-                            ? 'bg-arthneeti-green text-white border-arthneeti-green' 
-                            : 'bg-[#FDFBF7] border-[#0F6E56]/10 text-[#020617]/40 hover:border-arthneeti-green'
+                        className={`px-6 py-2 rounded-full text-[10px] font-black uppercase tracking-widest border-2 transition-all ${
+                          setupForm.interests.includes(option)
+                            ? 'bg-crimson border-crimson text-white'
+                            : 'border-green-deep/10 text-green-deep/40 hover:border-crimson/50'
                         }`}
                       >
-                        {topic}
+                        {option}
                       </button>
                     ))}
                   </div>
+                </div>
 
-                  <button 
-                    onClick={handleRegister}
-                    disabled={selectedTopics.length < 3}
-                    className="w-full bg-[#020617] text-white py-5 rounded-2xl text-[10px] font-black uppercase tracking-[0.3em] hover:bg-arthneeti-green transition-all disabled:opacity-30"
-                  >
-                    COMPLETE SIGNUP
-                  </button>
-                </>
-              )}
+                <button 
+                  onClick={() => {
+                    updateProfile({ 
+                      name: setupForm.name, 
+                      email: setupForm.email,
+                      topics: setupForm.interests,
+                    });
+                  }}
+                  disabled={!setupForm.name || setupForm.interests.length === 0}
+                  className="w-full bg-crimson text-white py-5 rounded text-[10px] font-black uppercase tracking-widest hover:bg-white hover:text-crimson transition-all disabled:opacity-30 mt-4 shadow-xl"
+                >
+                  JOIN ARTHNEETI
+                </button>
+              </div>
             </motion.div>
-          </motion.div>
+          </div>
         )}
       </AnimatePresence>
     </nav>
@@ -269,20 +270,44 @@ export function Navigation() {
 
 export function Footer() {
   return (
-    <footer className="w-full py-16 px-6 md:px-24 flex flex-col md:flex-row justify-between items-center mt-40 border-t border-[#020617]/5 bg-white">
-      <div className="mb-8 md:mb-0 text-center md:text-left">
-        <span className="text-2xl font-bold font-newsreader text-[#020617] italic tracking-tight">Arthneeti</span>
-        <p className="text-[10px] font-black uppercase tracking-[0.3em] text-[#020617]/30 mt-4 leading-relaxed">
-          © 2024 Arthneeti Collective. <br />
-          Think Big. Invest Smart. Lead Nepal.
-        </p>
+    <footer className="bg-green-deep text-white py-20 px-6 md:px-24">
+      <div className="max-w-7xl mx-auto flex flex-col md:flex-row justify-between items-start gap-12">
+        <div className="max-w-xs">
+          <Link to="/" className="flex flex-col items-start font-display leading-none mb-8">
+            <span className="text-2xl font-black text-white tracking-widest">ARTHNEETI</span>
+            <span className="text-sm font-medium text-crimson ml-0.5">अर्थनीति</span>
+          </Link>
+          <p className="text-white/40 text-[10px] font-black uppercase tracking-widest leading-loose">
+            Nepal's student-led movement for financial intelligence. <br />
+            Think Big. Invest Smart. Lead Nepal.
+          </p>
+        </div>
+        
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-12">
+          <div>
+            <h4 className="text-[10px] font-black uppercase tracking-[0.2em] text-crimson mb-6">Explore</h4>
+            <div className="flex flex-col gap-4">
+              <Link to="/about-us" className="text-[10px] font-black uppercase tracking-widest text-white/40 hover:text-white transition-all">About Us</Link>
+              <Link to="/community" className="text-[10px] font-black uppercase tracking-widest text-white/40 hover:text-white transition-all">Community</Link>
+              <Link to="/events" className="text-[10px] font-black uppercase tracking-widest text-white/40 hover:text-white transition-all">Events</Link>
+              <Link to="/board" className="text-[10px] font-black uppercase tracking-widest text-white/40 hover:text-white transition-all">Board</Link>
+            </div>
+          </div>
+          <div>
+            <h4 className="text-[10px] font-black uppercase tracking-[0.2em] text-royal mb-6">Inquiries</h4>
+            <div className="flex flex-col gap-4 text-[10px] font-black uppercase tracking-widest text-white/40">
+              <p>learnarthneeti@gmail.com</p>
+              <p>9866898759</p>
+            </div>
+          </div>
+        </div>
       </div>
-      <div className="flex flex-wrap justify-center gap-10">
-        {['Terms', 'Privacy', 'Community Guidelines', 'Contact Us'].map((item) => (
-          <a key={item} href="#" className="text-[10px] font-black uppercase tracking-widest text-[#020617]/40 hover:text-arthneeti-green transition-all">
-            {item}
-          </a>
-        ))}
+      <div className="max-w-7xl mx-auto mt-20 pt-10 border-t border-white/5 flex flex-col md:flex-row justify-between items-center gap-4">
+        <p className="text-[10px] font-black uppercase tracking-widest text-white/20">© 2025 Arthneeti. All rights reserved.</p>
+        <div className="flex gap-8">
+          <a href="#" className="text-[10px] font-black uppercase tracking-widest text-white/20 hover:text-crimson">Privacy Policy</a>
+          <a href="#" className="text-[10px] font-black uppercase tracking-widest text-white/20 hover:text-royal">Terms of Service</a>
+        </div>
       </div>
     </footer>
   );
